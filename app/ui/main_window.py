@@ -63,6 +63,7 @@ from app.core.excel_scanner import (
     build_filter_filename_suffix,
 )
 from app.core.mail_merger import (
+    WordComSession,
     generate_preview_via_word,
     merge_voters_to_pdf_via_word_com,
 )
@@ -1899,54 +1900,77 @@ class MainWindow(ctk.CTk):
             processed_voters_acc = 0
             audit_results: list[VerificationResult] = []
 
-            for s, voters_list in sheets_data:
+            try:
+                with WordComSession() as shared_word_session:
+                    for s, voters_list in sheets_data:
+                        if self.cancel_event.is_set():
+                            clean_temp_dir()
+                            self.worker_queue.put(("process_cancelled", "Dibatalkan oleh pengguna."))
+                            return
+
+                        self.worker_queue.put(("kadus_started", s.sheet_name))
+                        safe_name = sanitize_filename(f"SURAT_PEMBERITAHUAN_{s.sheet_name}{filter_suffix}")
+                        out_pdf = os.path.join(output_dir, f"{safe_name}.pdf")
+
+                        def prog_cb(cur: int, tot: int, sheet: str) -> None:
+                            overall = processed_voters_acc + cur
+                            self.worker_queue.put(("progress_update", (overall, total_voters_all, sheet)))
+
+                        def phase_cb(phase_text: str, local_pct: float) -> None:
+                            if total_voters_all > 0:
+                                global_pct = (processed_voters_acc + (local_pct * len(voters_list))) / total_voters_all
+                            else:
+                                global_pct = 0.0
+                            self.worker_queue.put(("phase_update", (phase_text, min(0.999, max(0.0, global_pct)))))
+
+                        ok, pages, msg = merge_voters_to_pdf_via_word_com(
+                            template_docx_path=template_doc,
+                            voters=voters_list,
+                            sheet_name=s.sheet_name,
+                            wilayah_name=s.wilayah_text,
+                            output_pdf_path=out_pdf,
+                            progress_callback=prog_cb,
+                            phase_callback=phase_cb,
+                            cancel_event=self.cancel_event,
+                            layout_mode=layout_mode,
+                            address_format=active_address_format,
+                            word_session=shared_word_session,
+                        )
+
+                        if not ok:
+                            if self.cancel_event.is_set():
+                                clean_temp_dir()
+                                self.worker_queue.put(("process_cancelled", "Dibatalkan oleh pengguna."))
+                            else:
+                                self.worker_queue.put(("kadus_failed", (s.sheet_name, msg)))
+                            return
+
+                        processed_voters_acc += len(voters_list)
+
+                        if verify_pdf_on and not self.cancel_event.is_set():
+                            self.worker_queue.put(("verify_started", s.sheet_name))
+                            ver = verify_kadus_pdf(out_pdf, s.sheet_name, voters_list, layout_mode=layout_mode)
+                            audit_results.append(ver)
+                            self.worker_queue.put(("verify_done", (ver, out_pdf)))
+                        else:
+                            self.worker_queue.put(("kadus_completed", (s.sheet_name, out_pdf)))
+
                 if self.cancel_event.is_set():
+                    clean_temp_dir()
                     self.worker_queue.put(("process_cancelled", "Dibatalkan oleh pengguna."))
                     return
 
-                self.worker_queue.put(("kadus_started", s.sheet_name))
-                safe_name = sanitize_filename(f"SURAT_PEMBERITAHUAN_{s.sheet_name}{filter_suffix}")
-                out_pdf = os.path.join(output_dir, f"{safe_name}.pdf")
+                if audit_results and verify_pdf_on:
+                    audit_file = export_audit_excel(audit_results, output_dir)
+                    self.worker_queue.put(("audit_exported", audit_file))
 
-                def prog_cb(cur: int, tot: int, sheet: str) -> None:
-                    overall = processed_voters_acc + cur
-                    self.worker_queue.put(("progress_update", (overall, total_voters_all, sheet)))
-
-                def phase_cb(phase_text: str, pct: float) -> None:
-                    self.worker_queue.put(("phase_update", (phase_text, pct)))
-
-                ok, pages, msg = merge_voters_to_pdf_via_word_com(
-                    template_docx_path=template_doc,
-                    voters=voters_list,
-                    sheet_name=s.sheet_name,
-                    wilayah_name=s.wilayah_text,
-                    output_pdf_path=out_pdf,
-                    progress_callback=prog_cb,
-                    phase_callback=phase_cb,
-                    cancel_event=self.cancel_event,
-                    layout_mode=layout_mode,
-                    address_format=active_address_format,
-                )
-
-                if not ok:
-                    self.worker_queue.put(("kadus_failed", (s.sheet_name, msg)))
-                    return
-
-                processed_voters_acc += len(voters_list)
-
-                if verify_pdf_on and not self.cancel_event.is_set():
-                    self.worker_queue.put(("verify_started", s.sheet_name))
-                    ver = verify_kadus_pdf(out_pdf, s.sheet_name, voters_list, layout_mode=layout_mode)
-                    audit_results.append(ver)
-                    self.worker_queue.put(("verify_done", (ver, out_pdf)))
+                self.worker_queue.put(("all_completed", (len(sheets_data), total_voters_all)))
+            except Exception as exc:
+                if self.cancel_event.is_set():
+                    clean_temp_dir()
+                    self.worker_queue.put(("process_cancelled", "Dibatalkan oleh pengguna."))
                 else:
-                    self.worker_queue.put(("kadus_completed", (s.sheet_name, out_pdf)))
-
-            if audit_results and verify_pdf_on:
-                audit_file = export_audit_excel(audit_results, output_dir)
-                self.worker_queue.put(("audit_exported", audit_file))
-
-            self.worker_queue.put(("all_completed", (len(sheets_data), total_voters_all)))
+                    self.worker_queue.put(("kadus_failed", (sheets_data[0][0].sheet_name, str(exc))))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -2028,8 +2052,10 @@ class MainWindow(ctk.CTk):
                     )
 
                 elif msg_type == "phase_update":
-                    phase_text, _ = payload
+                    phase_text, pct = payload
                     self.badge_mailing.set_status("Memproses...", "process")
+                    if isinstance(pct, (int, float)):
+                        self.progress_bar.set(min(1.0, max(0.0, float(pct))))
                     self.status_detail_label.configure(text=phase_text)
 
                 elif msg_type == "kadus_completed":

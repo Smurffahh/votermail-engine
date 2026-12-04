@@ -1579,13 +1579,14 @@ class TestMailMergeApp(unittest.TestCase):
         self.assertNotIn(b"chcp 65001", sample_bat)
 
     def test_38_ui_modularization_modals_and_comment_hygiene(self) -> None:
-        from app.config.version import __version__, FEATURE_REGISTRY, __author__
+        from app.config.version import __version__, FEATURE_REGISTRY, __author__, get_current_version, parse_version_tuple
         from app.config.settings import FONTS_DIR
         import app.ui.components as comp
         import app.ui.modals as modals
 
-        self.assertEqual(__version__, "1.12.1")
-        self.assertEqual(FEATURE_REGISTRY[-1]["version"], "1.12.1")
+        self.assertEqual(__version__, get_current_version())
+        self.assertEqual(FEATURE_REGISTRY[-1]["version"], __version__)
+        self.assertGreaterEqual(parse_version_tuple(__version__), (1, 13, 0))
         self.assertEqual(__author__, "Danang Satria")
 
         # Verify modals and helpers exist in modals.py and re-exported in components.py
@@ -2129,6 +2130,377 @@ class TestMailMergeApp(unittest.TestCase):
             ]
             res_json = subprocess.run(ps_json_test, capture_output=True, text=True)
             self.assertEqual(res_json.returncode, 0, "PowerShell failed to parse bracketed path JSON")
+
+    def test_44_fast_docx_split_run_xml_normalization(self) -> None:
+        import tempfile
+        import zipfile
+        from lxml import etree
+        from app.core.mail_merger import FastDocxBatchBuilder
+
+        split_doc_xml = (
+            b'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            b'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+            b'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" '
+            b'xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" '
+            b'mc:Ignorable="w14 wp14">'
+            b"<w:body>"
+            b"  <w:p>"
+            b'    <w:r><w:rPr><w:b/></w:rPr><w:t>{{</w:t></w:r>'
+            b'    <w:r><w:rPr><w:b/></w:rPr><w:t>nama_</w:t></w:r>'
+            b'    <w:r><w:t>1}}</w:t></w:r>'
+            b'    <w:r><w:t> / {{um</w:t></w:r>'
+            b'    <w:r><w:t>ur_1}}.</w:t></w:r>'
+            b"  </w:p>"
+            b"  <w:p>"
+            b"    <w:r><mc:AlternateContent>"
+            b'      <mc:Choice Requires="w14"><wps:txbx><w:txbxContent><w:p>'
+            b'        <w:r><w:rPr><w:i/></w:rPr><w:t>{{al</w:t></w:r><w:r><w:t>amat_1}}</w:t></w:r>'
+            b"      </w:p></w:txbxContent></wps:txbx></mc:Choice>"
+            b'      <mc:Fallback><w:p><w:r><w:t>{{nama_1}}</w:t></w:r></w:p></mc:Fallback>'
+            b"    </mc:AlternateContent></w:r>"
+            b"  </w:p>"
+            b'  <w:sectPr><w:pgSz w:w="12240" w:h="18720"/></w:sectPr>'
+            b"</w:body>"
+            b"</w:document>"
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            src_docx = Path(td) / "split_tpl.docx"
+            out_docx = Path(td) / "split_out.docx"
+            with zipfile.ZipFile(src_docx, "w") as zin:
+                zin.writestr("[Content_Types].xml", b"<Types/>")
+                zin.writestr("word/document.xml", split_doc_xml)
+
+            builder = FastDocxBatchBuilder(src_docx)
+            builder.load_template_blueprint()
+            builder.build_batch_docx(
+                [{"nama_1": "SITI AMINAH", "umur_1": "34 Tahun", "alamat_1": "RT 002 / RW 001"}],
+                out_docx,
+            )
+
+            with zipfile.ZipFile(out_docx, "r") as zout:
+                out_root = etree.fromstring(zout.read("word/document.xml"))
+
+            ns = {
+                "w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+                "mc": "http://schemas.openxmlformats.org/markup-compatibility/2006",
+            }
+            first_p = out_root.xpath(".//w:body/w:p[1]", namespaces=ns)[0]
+            first_run = first_p.xpath("./w:r[1]", namespaces=ns)[0]
+            self.assertEqual(first_run.xpath("./w:t/text()", namespaces=ns)[0], "SITI AMINAH")
+            self.assertEqual(len(first_run.xpath("./w:rPr/w:b", namespaces=ns)), 1)
+
+            joined_p1 = "".join(t.text or "" for t in first_p.xpath(".//w:t", namespaces=ns))
+            self.assertEqual(joined_p1, "SITI AMINAH / 34 Tahun.")
+
+            # Textbox di dalam mc:Choice ikut diganti, sedangkan mc:Fallback tidak disentuh.
+            choice_t = out_root.xpath(".//mc:Choice//w:t/text()", namespaces=ns)
+            self.assertIn("RT 002 / RW 001", choice_t)
+            fallback_t = out_root.xpath(".//mc:Fallback//w:t/text()", namespaces=ns)
+            self.assertIn("{{nama_1}}", fallback_t)
+
+    def test_45_fast_docx_100_sheets_performance_escaping_and_ids(self) -> None:
+        import tempfile
+        import time
+        import zipfile
+        from lxml import etree
+        from app.core.mail_merger import FastDocxBatchBuilder, _build_sheet_contexts
+        from app.core.word_preparer import check_and_prepare_word_template
+
+        sample_docx = TEMPLATES_DIR / "SAMPLE_SURAT_DUMMY.docx"
+        self.assertTrue(sample_docx.exists())
+
+        with tempfile.TemporaryDirectory() as td:
+            prep_res = check_and_prepare_word_template(str(sample_docx), work_dir=td)
+            self.assertTrue(prep_res.is_valid)
+
+            # 199 pemilih mode 2-UP menghasilkan tepat 100 lembar dengan slot bawah lembar ke-100 kosong.
+            voters = [
+                VoterData(
+                    nomor=str(i + 1),
+                    nama=f"WARGA & PEMILIH <{i + 1}>" if i % 10 == 0 else f"PEMILIH TEST {i + 1}",
+                    jenis_kelamin="Laki-laki" if i % 2 == 0 else "Perempuan",
+                    umur=f"{20 + (i % 50)} Tahun",
+                    alamat=f"DUSUN A & B <RT 001> No. {i + 1}",
+                    sheet_name="KADUS 1",
+                    wilayah="KADUS 1",
+                    row_index=i + 10,
+                )
+                for i in range(199)
+            ]
+
+            contexts = _build_sheet_contexts(voters, layout_mode="2-UP")
+            self.assertEqual(len(contexts), 100)
+
+            out_100 = Path(td) / "batch_100_sheets.docx"
+            t0 = time.perf_counter()
+            builder = FastDocxBatchBuilder(prep_res.prepared_docx_path)
+            builder.load_template_blueprint()
+            builder.build_batch_docx(contexts, out_100)
+            elapsed = time.perf_counter() - t0
+
+            self.assertLess(elapsed, 5.0, f"Perakitan 100 lembar terlalu lambat: {elapsed:.2f}s")
+            self.assertTrue(out_100.exists())
+
+            with zipfile.ZipFile(out_100, "r") as zout:
+                root = etree.fromstring(zout.read("word/document.xml"))
+
+            ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+            all_text = "".join(t.text or "" for t in root.xpath(".//w:t", namespaces=ns))
+            self.assertIn("WARGA & PEMILIH <1>", all_text)
+            self.assertIn("PEMILIH TEST 199", all_text)
+            self.assertNotIn("{{", all_text)
+            self.assertNotIn("}}", all_text)
+
+            # Tepat 99 pageBreakBefore (lembar 2..100) tanpa pemisah kosong setelah lembar terakhir.
+            pbb_nodes = root.xpath(".//w:body/w:p/w:pPr/w:pageBreakBefore", namespaces=ns)
+            self.assertEqual(len(pbb_nodes), 99)
+
+            # Uji keunikan 100% ID grafis & deduplikasi mc:AlternateContent across 100 lembar kloningan.
+            gfx_tpl = Path(td) / "gfx_tpl.docx"
+            gfx_out = Path(td) / "gfx_100.docx"
+            gfx_xml = (
+                b'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                b'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+                b'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" '
+                b'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" '
+                b'xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" '
+                b'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" '
+                b'xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" '
+                b'xmlns:v="urn:schemas-microsoft-com:vml">'
+                b"<w:body>"
+                b"  <w:p><w:r><w:t>{{nama_1}}</w:t></w:r></w:p>"
+                b'  <w:p><w:r><w:drawing><wp:docPr id="1" name="D"/><pic:cNvPr id="2" name="P"/><wpg:cNvPr id="3" name="G"/></w:drawing></w:r></w:p>'
+                b'  <w:p><w:r><mc:AlternateContent>'
+                b'    <mc:Choice Requires="w14"><w:drawing><wps:cNvPr id="4"/><w:t>PANITIA PEMILIHAN</w:t></w:drawing></mc:Choice>'
+                b'    <mc:Fallback><w:pict><v:shape id="_x0000_s1026"><v:textpath string="PANITIA PEMILIHAN"/></v:shape><w:t>PANITIA PEMILIHAN</w:t></w:pict></mc:Fallback>'
+                b"  </mc:AlternateContent></w:r></w:p>"
+                b'  <w:sectPr><w:pgSz w:w="12240" w:h="18720"/></w:sectPr>'
+                b"</w:body></w:document>"
+            )
+            with zipfile.ZipFile(gfx_tpl, "w") as zg:
+                zg.writestr("[Content_Types].xml", b"<Types/>")
+                zg.writestr("word/document.xml", gfx_xml)
+
+            gfx_builder = FastDocxBatchBuilder(gfx_tpl)
+            gfx_builder.load_template_blueprint()
+            gfx_builder.build_batch_docx(contexts, gfx_out)
+
+            with zipfile.ZipFile(gfx_out, "r") as zgo:
+                groot = etree.fromstring(zgo.read("word/document.xml"))
+
+            gns = {
+                "w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+                "mc": "http://schemas.openxmlformats.org/markup-compatibility/2006",
+                "wp": "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing",
+                "wps": "http://schemas.microsoft.com/office/word/2010/wordprocessingShape",
+                "pic": "http://schemas.openxmlformats.org/drawingml/2006/picture",
+                "wpg": "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup",
+                "v": "urn:schemas-microsoft-com:vml",
+            }
+            docpr_ids = groot.xpath(".//wp:docPr/@id", namespaces=gns)
+            self.assertEqual(len(docpr_ids), 100)
+            self.assertEqual(len(set(docpr_ids)), 100)
+
+            all_cnv_ids = groot.xpath(".//wp:docPr/@id | .//pic:cNvPr/@id | .//wps:cNvPr/@id | .//wpg:cNvPr/@id", namespaces=gns)
+            self.assertEqual(len(all_cnv_ids), 400)
+            self.assertEqual(len(set(all_cnv_ids)), 400)
+
+            vshape_ids = groot.xpath(".//v:shape/@id", namespaces=gns)
+            self.assertEqual(len(vshape_ids), 100)
+            self.assertEqual(len(set(vshape_ids)), 100)
+
+            fb_texts = [t.strip() for t in groot.xpath(".//mc:Fallback//w:t/text()", namespaces=gns) if t.strip()]
+            self.assertEqual(fb_texts, [])
+
+    def test_46_pypdf_batch_chunking_merge_and_metadata_credits(self) -> None:
+        import tempfile
+        import zipfile
+        from unittest.mock import MagicMock, patch
+        from app.config.settings import (
+            DEFAULT_PDF_BATCH_SHEETS,
+            WORD_COM_RECYCLE_SHEETS,
+            get_optimal_batch_size,
+        )
+        from app.config.version import __version__
+        from app.core.mail_merger import (
+            WordComSession,
+            merge_pdf_batches,
+            merge_voters_to_pdf_via_word_com,
+        )
+
+        self.assertEqual(DEFAULT_PDF_BATCH_SHEETS, 50)
+        self.assertEqual(WORD_COM_RECYCLE_SHEETS, 400)
+        self.assertGreaterEqual(get_optimal_batch_size(10), 25)
+        self.assertLessEqual(get_optimal_batch_size(500), 50)
+        self.assertEqual(get_optimal_batch_size(500), 50)
+
+        with tempfile.TemporaryDirectory() as td:
+            p1 = create_synthetic_test_pdf(str(Path(td) / "b1.pdf"), ["Batch 1 Sheet 1", "Batch 1 Sheet 2"])
+            p2 = create_synthetic_test_pdf(str(Path(td) / "b2.pdf"), ["Batch 2 Sheet 3", "Batch 2 Sheet 4"])
+            p3 = create_synthetic_test_pdf(str(Path(td) / "b3.pdf"), ["Batch 3 Sheet 5"])
+            merged_pdf = Path(td) / "merged_kadus.pdf"
+
+            merge_pdf_batches([p1, p2, p3], merged_pdf, kadus_name="KADUS 2")
+            self.assertTrue(merged_pdf.exists())
+
+            reader = PdfReader(str(merged_pdf))
+            self.assertEqual(len(reader.pages), 5)
+            for idx in range(5):
+                self.assertIn(f"Sheet {idx + 1}", reader.pages[idx].extract_text())
+
+            self.assertIn("Danang Satria", reader.metadata.author)
+            self.assertIn(f"v{__version__}", reader.metadata.creator)
+            self.assertIn("KADUS 2", reader.metadata.title)
+
+            # Simulasi chunking 120 lembar (batch 50 -> 3 batch) + bersih temp dir + daur ulang Word COM.
+            tpl_min = Path(td) / "tpl_min.docx"
+            min_xml = (
+                b'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                b'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                b"<w:body><w:p><w:r><w:t>{{nama_1}} {{nama_2}}</w:t></w:r></w:p><w:sectPr/></w:body>"
+                b"</w:document>"
+            )
+            with zipfile.ZipFile(tpl_min, "w") as z:
+                z.writestr("[Content_Types].xml", b"<Types/>")
+                z.writestr("word/document.xml", min_xml)
+
+            voters_240 = [
+                VoterData(
+                    nomor=str(i + 1),
+                    nama=f"PEMILIH_{i + 1}",
+                    jenis_kelamin="Laki-laki",
+                    umur="30 Tahun",
+                    alamat="RT 001 / RW 001",
+                    sheet_name="KADUS 3",
+                    wilayah="KADUS 3",
+                    row_index=i + 1,
+                )
+                for i in range(240)
+            ]
+
+            batch_calls: list[int] = []
+            phase_logs: list[str] = []
+
+            def fake_export(self_sess, docx_p, pdf_p, sheet_count=1):
+                batch_calls.append(sheet_count)
+                pages_txt = [f"BatchSheet_{len(batch_calls)}_{j + 1}" for j in range(sheet_count)]
+                create_synthetic_test_pdf(str(pdf_p), pages_txt)
+                return True, "Berhasil", str(pdf_p)
+
+            before_temps = set(TEMP_DIR.glob("mailmerge_work_*"))
+            out_chunked = Path(td) / "chunked_120_pages.pdf"
+            with patch.object(WordComSession, "_start_word", autospec=True), \
+                 patch.object(WordComSession, "_quit_word", autospec=True), \
+                 patch.object(WordComSession, "export_docx_to_pdf", fake_export):
+                ok, sheets_cnt, msg = merge_voters_to_pdf_via_word_com(
+                    template_docx_path=str(tpl_min),
+                    voters=voters_240,
+                    sheet_name="KADUS 3",
+                    wilayah_name="KADUS 3",
+                    output_pdf_path=str(out_chunked),
+                    phase_callback=lambda txt, _pct: phase_logs.append(txt),
+                    batch_sheets=50,
+                )
+
+            after_temps = set(TEMP_DIR.glob("mailmerge_work_*"))
+            self.assertTrue(ok, msg)
+            self.assertEqual(sheets_cnt, 120)
+            self.assertEqual(batch_calls, [50, 50, 20])
+            self.assertEqual(after_temps - before_temps, set())
+            self.assertTrue(any("Menyusun surat Batch 1/3" in p for p in phase_logs))
+            self.assertTrue(any("Mengekspor PDF Batch 3/3" in p for p in phase_logs))
+            self.assertTrue(any("Menggabungkan 3 batch PDF" in p for p in phase_logs))
+
+            chunked_reader = PdfReader(str(out_chunked))
+            self.assertEqual(len(chunked_reader.pages), 120)
+            self.assertIn("Danang Satria", chunked_reader.metadata.author)
+
+            # Verifikasi Turbo Mode flags & daur ulang COM per recycle_sheets.
+            mock_word = MagicMock()
+            mock_doc = MagicMock()
+            mock_word.Documents.Open.return_value = mock_doc
+            with patch("app.core.mail_merger.pythoncom.CoInitialize"), \
+                 patch("app.core.mail_merger.pythoncom.CoUninitialize"), \
+                 patch("app.core.mail_merger.win32com.client.DispatchEx", return_value=mock_word) as disp_mock:
+                dummy_in = Path(td) / "com_in.docx"
+                dummy_in.write_bytes(b"PK")
+                with WordComSession(recycle_sheets=100) as sess:
+                    sess.export_docx_to_pdf(dummy_in, Path(td) / "c1.pdf", sheet_count=60)
+                    sess.export_docx_to_pdf(dummy_in, Path(td) / "c2.pdf", sheet_count=60)
+                    sess.export_docx_to_pdf(dummy_in, Path(td) / "c3.pdf", sheet_count=20)
+                self.assertEqual(mock_word.AutomationSecurity, 3)
+                self.assertFalse(mock_word.ScreenUpdating)
+                self.assertFalse(mock_word.Options.Pagination)
+                self.assertEqual(disp_mock.call_count, 2)
+                self.assertGreaterEqual(mock_word.Quit.call_count, 2)
+
+    def test_47_cancel_event_stops_between_batches_and_cleans_temp(self) -> None:
+        import tempfile
+        import threading
+        import zipfile
+        from unittest.mock import patch
+        from app.core.mail_merger import WordComSession, merge_voters_to_pdf_via_word_com
+
+        with tempfile.TemporaryDirectory() as td:
+            tpl_min = Path(td) / "tpl_cancel.docx"
+            min_xml = (
+                b'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                b'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                b"<w:body><w:p><w:r><w:t>{{nama_1}} {{nama_2}}</w:t></w:r></w:p><w:sectPr/></w:body>"
+                b"</w:document>"
+            )
+            with zipfile.ZipFile(tpl_min, "w") as z:
+                z.writestr("[Content_Types].xml", b"<Types/>")
+                z.writestr("word/document.xml", min_xml)
+
+            voters_120 = [
+                VoterData(
+                    nomor=str(i + 1),
+                    nama=f"PEMILIH_{i + 1}",
+                    jenis_kelamin="Laki-laki",
+                    umur="30 Tahun",
+                    alamat="RT 001 / RW 001",
+                    sheet_name="KADUS 4",
+                    wilayah="KADUS 4",
+                    row_index=i + 1,
+                )
+                for i in range(120)
+            ]
+
+            cancel_ev = threading.Event()
+            exported_batches = 0
+
+            def fake_export_and_cancel(self_sess, docx_p, pdf_p, sheet_count=1):
+                nonlocal exported_batches
+                exported_batches += 1
+                create_synthetic_test_pdf(str(pdf_p), [f"Sheet {j + 1}" for j in range(sheet_count)])
+                cancel_ev.set()
+                return True, "Berhasil", str(pdf_p)
+
+            before_temps = set(TEMP_DIR.glob("mailmerge_work_*"))
+            out_cancelled = Path(td) / "cancelled_output.pdf"
+
+            with patch.object(WordComSession, "_start_word", autospec=True), \
+                 patch.object(WordComSession, "_quit_word", autospec=True), \
+                 patch.object(WordComSession, "export_docx_to_pdf", fake_export_and_cancel):
+                ok, pages, msg = merge_voters_to_pdf_via_word_com(
+                    template_docx_path=str(tpl_min),
+                    voters=voters_120,
+                    sheet_name="KADUS 4",
+                    wilayah_name="KADUS 4",
+                    output_pdf_path=str(out_cancelled),
+                    cancel_event=cancel_ev,
+                    batch_sheets=25,
+                )
+
+            after_temps = set(TEMP_DIR.glob("mailmerge_work_*"))
+            self.assertFalse(ok)
+            self.assertEqual(pages, 0)
+            self.assertIn("dibatalkan", msg.lower())
+            self.assertEqual(exported_batches, 1)
+            self.assertFalse(out_cancelled.exists())
+            self.assertEqual(after_temps - before_temps, set())
 
 if __name__ == "__main__":
     unittest.main()

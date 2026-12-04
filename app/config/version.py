@@ -226,6 +226,17 @@ FEATURE_REGISTRY: list[dict[str, Any]] = [
             "Penambahan penanganan aman untuk nama folder berkarakter kurung siku, file beratribut Read-Only, serta pesan pemulihan otomatis jika flashdisk penuh atau terkunci.",
         ],
     },
+    {
+        "version": "1.13.0",
+        "date": "2026-12-05",
+        "title": "Direct lxml XML Cloning, Batch Chunking PDF, & MS Word COM Turbo Mode",
+        "description": "Optimalisasi mesin penggabungan surat menjadi kompleksitas O(N) melalui Direct lxml XML Cloning, pemecahan ekspor PDF bertahap via pypdf (Batch Chunking 50 lembar), serta MS Word COM Turbo Mode dan daur ulang memori otomatis setiap 400 lembar.",
+        "highlights": [
+            "Optimasi besar mesin Mail-Merge dengan Direct lxml XML Cloning (O(N)) menggantikan penggabungan lambat berulang, memangkas waktu perakitan ribuan surat menjadi beberapa detik.",
+            "Penambahan pemecahan ekspor PDF bertahap (Batch Chunking 50 lembar) dengan penggabungan instan via pypdf, sehingga progres berjalan mulus dan tombol Batalkan merespons cepat.",
+            "Aktivasi MS Word COM Turbo Mode (nonaktifkan Spell/Grammar check, ScreenUpdating, Pagination, dan makro) serta daur ulang memori otomatis setiap 400 lembar agar lancar di laptop spesifikasi rendah (Celeron / RAM 4 GB).",
+        ],
+    },
 ]
 
 def get_latest_release_entry() -> dict[str, Any]:

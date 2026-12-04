@@ -5,6 +5,7 @@ __author__ = "Danang Satria"
 
 from dataclasses import dataclass, field
 from datetime import datetime
+import gc
 import hashlib
 import os
 from pathlib import Path
@@ -175,6 +176,10 @@ def _convert_doc_to_docx_via_word_com(source_path: str, target_docx_path: str) -
         word = win32com.client.DispatchEx("Word.Application")
         word.Visible = False
         word.DisplayAlerts = 0
+        try:
+            word.AutomationSecurity = 3  # msoAutomationSecurityForceDisable: blokir makro berbahaya
+        except Exception:
+            pass
         doc = word.Documents.Open(staged_abs, False, True, False)
 
         try:
@@ -210,11 +215,14 @@ def _convert_doc_to_docx_via_word_com(source_path: str, target_docx_path: str) -
                 doc.Close(0)
             except Exception:
                 pass
+            doc = None
         if word is not None:
             try:
                 word.Quit()
             except Exception:
                 pass
+            word = None
+        gc.collect()
         pythoncom.CoUninitialize()
         if staged_copy.exists():
             try:

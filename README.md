@@ -6,7 +6,7 @@
 
 Aplikasi desktop Windows berbasis Python untuk mengotomatisasi pembuatan ribuan Surat Pemberitahuan Pemilih dari file Excel DPT menjadi 1 file PDF siap cetak per wilayah (Kadus/RW) menggunakan tata letak asli Microsoft Word.
 
-[![Version](https://img.shields.io/badge/version-1.12.1-10b981?style=flat-square)](https://github.com/Smurffahh/votermail-engine/releases/latest)
+[![Version](https://img.shields.io/badge/version-1.13.0-10b981?style=flat-square)](https://github.com/Smurffahh/votermail-engine/releases/latest)
 [![Build & Release](https://img.shields.io/github/actions/workflow/status/Smurffahh/votermail-engine/ci_release.yml?branch=main&style=flat-square)](https://github.com/Smurffahh/votermail-engine/actions/workflows/ci_release.yml)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%E2%80%A2%20MS%20Word%20COM-334155?style=flat-square)
 [![License: MIT](https://img.shields.io/badge/license-MIT-64748b?style=flat-square)](LICENSE)
@@ -16,6 +16,7 @@ Aplikasi desktop Windows berbasis Python untuk mengotomatisasi pembuatan ribuan 
 ## Mengapa alat ini dibuat
 
 - **Cetak per wilayah tanpa ribuan file tercecer.** Seluruh pemilih dalam satu Kadus/RW digabungkan otomatis menjadi 1 file PDF utuh siap cetak per wilayah. Mendukung format 2 surat per lembar (2-Up) maupun 1 surat per lembar (1-Up).
+- **Mesin rakit $O(N)$, batch PDF 50 lembar, & Word COM Turbo Mode.** Perakitan dokumen memakai kloning XML `lxml` langsung tanpa loop penggabungan ulang kuadratik, ekspor dipecah per batch 50 lembar lalu digabung instan lewat `pypdf`, dan instance MS Word didaur ulang setiap 400 lembar agar tetap ringan pada laptop Celeron 4 GB RAM serta tombol **Batalkan** merespons cepat di antara batch.
 - **Scanner Excel adaptif & kamus sinonim header.** Mengenali variasi nama kolom secara otomatis (`Nama Pemilih`, `Nama Warga`, `L/P`, `Gender`, `Usia`, `Domisili`). Tersedia tombol **Atur Kolom** untuk menyesuaikan pemetaan secara interaktif jika format tabel tidak standar.
 - **Dukungan template fleksibel.** Mendukung dokumen Word standar tanpa tag (injeksi otomatis), format 1 surat per lembar, serta dokumen dengan tag manual `{{...}}`. Kolom tambahan (seperti TPS atau Dusun) otomatis tersedia sebagai variabel mail-merge.
 - **Cetak ulang selektif (Nomor Urut, RT, & Nama).** Panitia dapat mencetak ulang surat panggilan khusus untuk nomor urut tertentu (misal `15, 42, 100-115`), RT tertentu, atau nama pemilih tertentu tanpa mencetak ulang seluruh satu dusun. Dilengkapi pratinjau instan hingga 25 pemilih dan penamaan file PDF yang aman tanpa menimpa file utama.
@@ -29,7 +30,7 @@ Aplikasi desktop Windows berbasis Python untuk mengotomatisasi pembuatan ribuan 
 
 Panduan berikut ditujukan bagi operator pemilihan di lapangan tanpa perlu menginstal Python atau dependensi:
 
-1. **Unduh aplikasi**: Buka halaman **[Releases Terbaru](https://github.com/Smurffahh/votermail-engine/releases/latest)**, lalu unduh file `VoterMail_Engine_v1.12.1_Windows_x64_Portable.zip`.
+1. **Unduh aplikasi**: Buka halaman **[Releases Terbaru](https://github.com/Smurffahh/votermail-engine/releases/latest)**, lalu unduh file `VoterMail_Engine_v1.13.0_Windows_x64_Portable.zip`.
 2. **Ekstrak folder**: Ekstrak file `.zip` tersebut ke folder mana saja di komputer Windows Anda. Pastikan Microsoft Word telah terpasang di komputer.
 3. **Jalankan aplikasi**: Klik dua kali **`VoterMail_Engine.exe`**.
 4. **Proses cetak 3 langkah di dalam aplikasi**:
@@ -76,7 +77,7 @@ Kolom NIK dan Nomor KK diblokir secara permanen oleh sistem keamanan aplikasi de
   python main.py
   ```
 
-### Menjalankan pengujian otomatis (34 tests)
+### Menjalankan pengujian otomatis (48 tests)
 ```bash
 python -m pytest tests/test_mailmerge.py -v
 ```
@@ -109,7 +110,7 @@ votermail-engine/
 │   └── temp/            # Direktori kerja sementara pemrosesan dokumen
 ├── design-system/       # Dokumentasi token warna dan arsitektur layout UI
 ├── scripts/             # Builder .exe, generator data dummy, & bump version
-└── tests/               # Test suite otomatis (39 unit tests, CI safe)
+└── tests/               # Test suite otomatis (48 unit tests, CI safe)
 ```
 
 ### Menaikkan versi rilis & auto-release CI/CD

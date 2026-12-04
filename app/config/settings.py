@@ -4,6 +4,7 @@
 __author__ = "Danang Satria"
 
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -68,6 +69,21 @@ FILTER_MODE_OPTIONS = [
     FILTER_MODE_NAME,
 ]
 DEFAULT_FILTER_MODE = FILTER_MODE_ALL
+
+# Daur ulang Word COM tiap 400 lembar menjaga RAM datar di laptop Celeron 4 GB.
+DEFAULT_PDF_BATCH_SHEETS = 50
+MIN_PDF_BATCH_SHEETS = 25
+WORD_COM_RECYCLE_SHEETS = 400
+
+
+def get_optimal_batch_size(total_sheets: int) -> int:
+    if total_sheets <= MIN_PDF_BATCH_SHEETS:
+        return MIN_PDF_BATCH_SHEETS
+    if total_sheets <= DEFAULT_PDF_BATCH_SHEETS:
+        return total_sheets
+    if total_sheets < DEFAULT_PDF_BATCH_SHEETS * 2:
+        return max(MIN_PDF_BATCH_SHEETS, min(DEFAULT_PDF_BATCH_SHEETS, math.ceil(total_sheets / 2)))
+    return DEFAULT_PDF_BATCH_SHEETS
 
 def get_default_excel_path() -> str:
     real_excel = TEMPLATES_DIR / "DAFTAR PEMILIH TETAP DESA KARANGJENGKOL.xlsx"
