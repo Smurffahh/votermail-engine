@@ -1,15 +1,15 @@
-# VoterMail Engine — High-Volume Word & Excel DPT Mail-Merge Automation
-# Created by Danang Satria (https://github.com/Smurffahh/votermail-engine)
+# MailCraft — Dual-Mode Mass Mail & Invitation Label Automation
+# Created by Danang Satria (https://github.com/Smurffahh/mailcraft)
 
 import re
 from typing import Any
 
-__app_name__ = "VoterMail Engine"
+__app_name__ = "MailCraft"
 __author__ = "Danang Satria"
 __github_user__ = "Smurffahh"
-__repository__ = "https://github.com/Smurffahh/votermail-engine"
+__repository__ = "https://github.com/Smurffahh/mailcraft"
 __copyright__ = "Copyright (c) 2026 Danang Satria"
-__license__ = "MIT License — Official Civic Automation Tool"
+__license__ = "MIT License — Desktop Automation Tool"
 
 def parse_version_tuple(version_str: str) -> tuple[int, ...]:
     cleaned = re.sub(r"^[^\d]*", "", str(version_str or "").strip())
@@ -235,6 +235,18 @@ FEATURE_REGISTRY: list[dict[str, Any]] = [
             "Optimasi besar mesin Mail-Merge dengan Direct lxml XML Cloning (O(N)) menggantikan penggabungan lambat berulang, memangkas waktu perakitan ribuan surat menjadi beberapa detik.",
             "Penambahan pemecahan ekspor PDF bertahap (Batch Chunking 50 lembar) dengan penggabungan instan via pypdf, sehingga progres berjalan mulus dan tombol Batalkan merespons cepat.",
             "Aktivasi MS Word COM Turbo Mode (nonaktifkan Spell/Grammar check, ScreenUpdating, Pagination, dan makro) serta daur ulang memori otomatis setiap 400 lembar agar lancar di laptop spesifikasi rendah (Celeron / RAM 4 GB).",
+        ],
+    },
+    {
+        "version": "2.0.0",
+        "date": "2026-12-05",
+        "title": "MailCraft v2.0.0 — Dual-Mode Surat Massal & Label Undangan 103 Direct PDF",
+        "description": "Rebranding menyeluruh ke MailCraft, penambahan mode Label Undangan Stiker 103 (137 x 205 mm) Direct PDF berbasis ReportLab tanpa Microsoft Word, pratinjau lembar visual interaktif, uji garis kalibrasi HVS, serta migrasi auto-updater ke Smurffahh/mailcraft.",
+        "highlights": [
+            "Antarmuka Dual-Mode Workspace (Surat Massal | Label Undangan) dengan pertukaran mode instan dan konfigurasi terpisah.",
+            "Mesin Direct PDF ReportLab presisi milimeter untuk kertas Stiker 103 (137 x 205 mm, 12 kotak/lembar) dalam orientasi Landscape (3x4) dan Portrait (4x3 putar 90 derajat) tanpa bergantung pada MS Word.",
+            "Pemindai Excel daftar tamu fleksibel (multi-sheet & tanpa header) dengan sanitasi sel, auto-shrink teks panjang, default otomatis 'Tempat', mulai dari kotak ke-N, geser kalibrasi X/Y mm, dan cetak uji garis HVS.",
+            "Rebranding resmi ke MailCraft (MailCraft.exe) serta migrasi jalur auto-updater SHA-256 ke repositori Smurffahh/mailcraft.",
         ],
     },
 ]

@@ -1,6 +1,6 @@
-# VoterMail Engine — Master Design System
+# MailCraft — Master Design System
 
-Dokumentasi arsitektur desain visual, token warna, tipografi, dan disiplin antarmuka pengguna untuk **VoterMail Engine**. Standar ini dibangun dengan inspirasi utilitas desktop modern (*Linear + Fluent 2 Desktop Utility*), mengutamakan efisiensi pemrosesan data bervolume tinggi, kejelasan status berkas, dan kenyamanan visual panitia Pilkades.
+Dokumentasi arsitektur desain visual, token warna, tipografi, dan disiplin antarmuka pengguna untuk **MailCraft v2.0.0**. Standar ini dibangun dengan inspirasi utilitas desktop modern (*Linear + Fluent 2 Desktop Utility*), mengutamakan efisiensi pemrosesan data bervolume tinggi, kejelasan status berkas, serta kenyamanan visual pada dua mode kerja (**Surat Massal** dan **Label Undangan 103**).
 
 ---
 
@@ -112,8 +112,14 @@ Contoh Penerapan:
   - **Baris Atas (Informasi & Status Berkas)**: Menampilkan nama dokumen di sisi kiri dan `StatusBadge` di sisi kanan, diikuti path berkas berlebar 100% dengan `text_secondary` dan truncating aman.
   - **Baris Bawah (Dedicated Action Toolbar)**: Bar horizontal khusus tombol aksi dengan lebar proporsional (`115px` untuk tombol utama "Pilih File...", `95px-100px` untuk "Cek/Scan Ulang", `110px` untuk "Pratinjau PDF"). Struktur ini menjamin label tombol tidak akan pernah terpotong (*zero clipping*) berapa pun panjang nama berkas atau path folder.
 - **Pintasan Keyboard**:
-  - `F5`: Memperbarui dan memindai ulang template Word serta berkas Excel secara bersamaan.
-  - `Escape`: Menutup modal dialog ("Tentang Aplikasi & Riwayat Versi").
+  - `F5`: Memperbarui dan memindai ulang berkas sumber pada mode kerja yang sedang aktif.
+  - `Escape`: Menutup modal dialog.
+
+## 8. Arsitektur Dual-Mode & Pratinjau Lembar Label 103 (`LabelSheetPreviewCanvas`)
+
+- **Pengalih Mode Utama (`CTkSegmentedButton`)**: Terletak di header atas berdampingan dengan judul `MailCraft` dan badge `v2.0.0` (`Surat Massal` | `Label Undangan`). Subjudul header menyesuaikan secara kontekstual.
+- **LabelGuestPreviewTable**: Menggunakan grid 4 kolom sejajar (`NO`, `NAMA TERUNDANG`, `ALAMAT / TEMPAT`, `KELOMPOK`) dengan bar status format aktif serta penandaan fallback otomatis `(otomatis)` saat sel alamat kosong.
+- **LabelSheetPreviewCanvas**: Merender proporsi presisi kertas stiker **103** (`137 × 205 mm`, 12 kotak `32 × 64 mm`) baik pada orientasi **Landscape (`3×4`)** maupun **Portrait (`4×3` dengan rotasi teks 90 derajat)**, menampilkan kotak dilewati (`Mulai Kotak > 1`), arah masuk kertas printer, serta refleksi geser kalibrasi `X/Y` mm secara langsung.
 
 ---
 

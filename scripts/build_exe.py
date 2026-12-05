@@ -1,5 +1,5 @@
-# VoterMail Engine — High-Volume Word & Excel DPT Mail-Merge Automation
-# Created by Danang Satria (https://github.com/Smurffahh/votermail-engine)
+# MailCraft — Dual-Mode Mass Mail & Invitation Label Automation
+# Created by Danang Satria (https://github.com/Smurffahh/mailcraft)
 
 __author__ = "Danang Satria"
 
@@ -24,10 +24,10 @@ from app.config.version import (
 )
 BUILD_DIR = BASE_DIR / "build"
 DIST_DIR = BASE_DIR / "dist"
-PACKAGE_DIR = DIST_DIR / "VoterMail_Engine"
+PACKAGE_DIR = DIST_DIR / "MailCraft"
 ASSETS_DIR = BASE_DIR / "app" / "assets"
-ICON_ICO_PATH = ASSETS_DIR / "votermail.ico"
-ICON_PNG_PATH = ASSETS_DIR / "votermail.png"
+ICON_ICO_PATH = ASSETS_DIR / "mailcraft.ico"
+ICON_PNG_PATH = ASSETS_DIR / "mailcraft.png"
 BUILD_META_PATH = ASSETS_DIR / "build_meta.json"
 
 def generate_build_meta() -> Path:
@@ -43,8 +43,8 @@ def ensure_assets() -> None:
     generate_build_meta()
     if not ICON_ICO_PATH.exists() or not ICON_PNG_PATH.exists():
         print("[*] Menghasilkan aset ikon aplikasi via scripts/generate_icon.py...")
-        from scripts.generate_icon import generate_votermail_icon
-        generate_votermail_icon(ASSETS_DIR)
+        from scripts.generate_icon import generate_mailcraft_icon
+        generate_mailcraft_icon(ASSETS_DIR)
 
     fonts_dir = ASSETS_DIR / "fonts"
     if not fonts_dir.exists() or len(list(fonts_dir.glob("*.ttf"))) < 8:
@@ -71,7 +71,7 @@ def run_pyinstaller() -> None:
         sys.executable,
         "-m",
         "PyInstaller",
-        "--name=VoterMail_Engine",
+        "--name=MailCraft",
         "--onedir",
         "--windowed",
         "--noconfirm",
@@ -91,6 +91,10 @@ def run_pyinstaller() -> None:
         "--hidden-import=docxcompose",
         "--collect-data=docxcompose",
         "--hidden-import=pypdf",
+        "--hidden-import=reportlab",
+        "--hidden-import=reportlab.pdfgen.canvas",
+        "--hidden-import=reportlab.pdfbase.ttfonts",
+        "--hidden-import=reportlab.lib.units",
         "--hidden-import=pydantic",
         str(BASE_DIR / "main.py"),
     ]
@@ -98,7 +102,7 @@ def run_pyinstaller() -> None:
 
 def prepare_distribution_tree() -> None:
     print("[*] Menyiapkan struktur direktori data dan panduan operasional...")
-    exe_file = PACKAGE_DIR / "VoterMail_Engine.exe"
+    exe_file = PACKAGE_DIR / "MailCraft.exe"
     if not exe_file.exists():
         raise FileNotFoundError(f"File biner utama tidak ditemukan: {exe_file}")
 
@@ -113,7 +117,11 @@ def prepare_distribution_tree() -> None:
         gitkeep.touch(exist_ok=True)
 
     src_templates = BASE_DIR / "data" / "templates"
-    allowed_dummy_files = ["SAMPLE_DPT_DUMMY.xlsx", "SAMPLE_SURAT_DUMMY.docx"]
+    allowed_dummy_files = [
+        "SAMPLE_DPT_DUMMY.xlsx",
+        "SAMPLE_SURAT_DUMMY.docx",
+        "SAMPLE_TAMU_UNDANGAN.xlsx",
+    ]
     for fname in allowed_dummy_files:
         src_file = src_templates / fname
         if src_file.exists():
@@ -130,11 +138,11 @@ def prepare_distribution_tree() -> None:
     dist_assets = PACKAGE_DIR / "app" / "assets"
     dist_assets.mkdir(parents=True, exist_ok=True)
     if ICON_ICO_PATH.exists():
-        shutil.copy2(ICON_ICO_PATH, dist_assets / "votermail.ico")
-        print(f"  [+] Menyalin cadangan ikon aplikasi: {dist_assets / 'votermail.ico'}")
+        shutil.copy2(ICON_ICO_PATH, dist_assets / "mailcraft.ico")
+        print(f"  [+] Menyalin cadangan ikon aplikasi: {dist_assets / 'mailcraft.ico'}")
     if ICON_PNG_PATH.exists():
-        shutil.copy2(ICON_PNG_PATH, dist_assets / "votermail.png")
-        print(f"  [+] Menyalin cadangan PNG logo aplikasi: {dist_assets / 'votermail.png'}")
+        shutil.copy2(ICON_PNG_PATH, dist_assets / "mailcraft.png")
+        print(f"  [+] Menyalin cadangan PNG logo aplikasi: {dist_assets / 'mailcraft.png'}")
     if BUILD_META_PATH.exists():
         shutil.copy2(BUILD_META_PATH, dist_assets / "build_meta.json")
         print(f"  [+] Menyalin metadata build ke dist: {dist_assets / 'build_meta.json'}")
@@ -147,55 +155,36 @@ def prepare_distribution_tree() -> None:
             shutil.copy2(ttf, dist_fonts / ttf.name)
         print(f"  [+] Menyalin cadangan font offline ke dist: {dist_fonts}")
 
-    guide_path = PACKAGE_DIR / "PANDUAN_PANITIA.txt"
+    guide_path = PACKAGE_DIR / "PANDUAN_PENGGUNA.txt"
     guide_content = f"""================================================================================
-{__app_name__.upper()} v{__version__} — PANDUAN PENGGUNAAN CEPAT UNTUK PANITIA
+{__app_name__.upper()} v{__version__} — PANDUAN CEPAT PENGGUNAAN
 Dikembangkan oleh: {__author__} ({__repository__})
 ================================================================================
 
-Aplikasi ini bersifat portabel (tanpa instalasi Python).
-Cukup pastikan Microsoft Word terinstal pada Windows Anda untuk ekspor PDF.
-
---------------------------------------------------------------------------------
-LANGKAH PENGGUNAAN (4 TAHAP MUDAH):
---------------------------------------------------------------------------------
+Aplikasi portabel ini berjalan tanpa instalasi Python.
 
 1. JALANKAN APLIKASI
-   Klik ganda pada 'VoterMail_Engine.exe' di dalam folder ini.
-   Aplikasi akan langsung membuka jendela utama.
+   Klik ganda pada 'MailCraft.exe' di dalam folder ini.
 
-2. PENYIAPAN BERKAS (WORD & EXCEL DPT)
-   Anda dapat meletakkan berkas di folder 'data/templates/' atau memilihnya lewat tombol UI:
-   a. File Word Master: Berkas .doc atau .docx surat panggilan (format 2 surat per lembar).
-   b. File Excel DPT: Berkas .xlsx berisi sheet data per Kadus/RW (kolom No, Nama, L/P, Umur, Alamat).
-   Gunakan tombol 'Cek & Siapkan Template' dan 'Scan & Validasi Excel'.
+2. PILIH MODE KERJA DI HEADER ATAS
+   - Mode 'Label Undangan': Cetak label stiker No. 103 (137 x 205 mm, 12 label)
+     langsung menjadi PDF vektor lewat ReportLab tanpa membutuhkan Microsoft Word.
+     Gunakan tombol 'Buat Contoh Excel' dan 'Cetak Uji Garis (HVS)' untuk kalibrasi.
+   - Mode 'Surat Massal': Cetak ribuan surat pemberitahuan dari Word + Excel DPT
+     menjadi PDF terkelompok per wilayah (membutuhkan MS Word lokal).
 
-3. PRATINJAU 1 LEMBAR (PDF)
-   Klik tombol 'Pratinjau 1 Lembar (PDF)'.
-   Aplikasi akan menguji kompilasi 2 nama pertama dari Excel ke format PDF resmi.
-   Periksa hasil pratinjau yang terbuka otomatis di pembaca PDF Anda.
+3. PRIVASI 100% OFFLINE
+   Seluruh berkas diproses lokal di perangkat Anda. Kolom NIK dan Nomor KK
+   otomatis diblokir dari pemetaan data dan file hasil.
 
-4. CETAK MASSAL PER KADUS
-   Pilih sheet/Kadus yang ingin dicetak, lalu klik 'Mulai Cetak Massal per Kadus'.
-   Hasil PDF per wilayah akan otomatis tersimpan rapi di folder:
-   data/output/Surat_Pemberitahuan_[Nama_Kadus].pdf
-
---------------------------------------------------------------------------------
-CATATAN TEKNIS & KEAMANAN:
---------------------------------------------------------------------------------
-- Privasi 100% Offline: Seluruh proses dilakukan lokal di PC tanpa koneksi internet.
-- Mode Alamat: Dapat disetel 'Lengkap (Alamat, RT / RW)' atau 'Hanya Alamat'.
-- Laporan Audit Verifikasi: Otomatis memverifikasi kesesuaian jumlah halaman dan
-  nama pemilih antara Excel DPT dan PDF hasil cetak.
-
-Bantuan teknis & pembaruan versi: {__repository__}
+Bantuan teknis & rilis terbaru: {__repository__}
 ================================================================================
 """
     guide_path.write_text(guide_content, encoding="utf-8")
-    print(f"  [+] Menulis panduan panitia: {guide_path.name}")
+    print(f"  [+] Menulis panduan pengguna: {guide_path.name}")
 
 def create_portable_zip() -> Path:
-    zip_name = f"VoterMail_Engine_v{__version__}_Windows_x64_Portable.zip"
+    zip_name = f"MailCraft_v{__version__}_Windows_x64_Portable.zip"
     zip_path = DIST_DIR / zip_name
     print(f"[*] Mengompresi paket portabel ke arsip: {zip_path.name}...")
 
@@ -214,13 +203,13 @@ def create_portable_zip() -> Path:
     return zip_path
 
 def create_patch_zip(full_zip_path: Path) -> Path:
-    patch_name = f"VoterMail_Engine_v{__version__}_Patch.zip"
+    patch_name = f"MailCraft_v{__version__}_Patch.zip"
     patch_path = DIST_DIR / patch_name
     print(f"[*] Mengompresi paket patch ringan ke arsip: {patch_path.name}...")
 
     patch_files: list[Path] = []
 
-    exe_file = PACKAGE_DIR / "VoterMail_Engine.exe"
+    exe_file = PACKAGE_DIR / "MailCraft.exe"
     if exe_file.exists():
         patch_files.append(exe_file)
 
@@ -230,7 +219,7 @@ def create_patch_zip(full_zip_path: Path) -> Path:
             for f in files:
                 patch_files.append(Path(root) / f)
 
-    guide_file = PACKAGE_DIR / "PANDUAN_PANITIA.txt"
+    guide_file = PACKAGE_DIR / "PANDUAN_PENGGUNA.txt"
     if guide_file.exists():
         patch_files.append(guide_file)
 
@@ -282,7 +271,7 @@ def create_update_manifest(full_zip: Path, patch_zip: Path) -> Path:
 
 def main() -> None:
     print(f"\n========================================================")
-    print(f" VoterMail Engine v{__version__} — Portable EXE Packaging Tool")
+    print(f" {__app_name__} v{__version__} — Portable EXE Packaging Tool")
     print(f" Developer: {__author__}")
     print(f"========================================================\n")
     clean_build_artifacts()

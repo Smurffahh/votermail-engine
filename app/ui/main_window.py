@@ -1,5 +1,5 @@
-# VoterMail Engine — High-Volume Word & Excel DPT Mail-Merge Automation
-# Created by Danang Satria (https://github.com/Smurffahh/votermail-engine)
+# MailCraft — Dual-Mode Mass Mail & Invitation Label Automation
+# Created by Danang Satria (https://github.com/Smurffahh/mailcraft)
 
 __author__ = "Danang Satria"
 
@@ -18,7 +18,20 @@ from tkinter import filedialog
 
 from app.config.settings import (
     AppConfig,
+    APP_MODE_LABEL,
+    APP_MODE_MAILING,
+    APP_MODE_OPTIONS,
+    DEFAULT_LABEL_PRESET,
+    LABEL_FILTER_ALL,
+    LABEL_FILTER_NAME,
+    LABEL_FILTER_NUMBER,
+    LABEL_FILTER_OPTIONS,
+    LABEL_FONT_OPTIONS,
+    LABEL_ORIENTATION_LANDSCAPE,
+    LABEL_ORIENTATION_PORTRAIT,
+    TEMPLATES_DIR,
     format_int_id,
+    get_label_geometry,
     load_app_config,
     save_app_config,
     clean_temp_dir,
@@ -62,6 +75,17 @@ from app.core.excel_scanner import (
     apply_voter_filter,
     build_filter_filename_suffix,
 )
+from app.core.label_generator import generate_labels_pdf
+from app.core.label_scanner import (
+    LabelGuest,
+    LabelScanResult,
+    LabelSheetSummary,
+    apply_label_filter,
+    build_label_filter_suffix,
+    generate_sample_label_excel,
+    get_label_excel_fingerprint,
+    scan_label_excel,
+)
 from app.core.mail_merger import (
     WordComSession,
     generate_preview_via_word,
@@ -71,6 +95,7 @@ from app.core.pdf_verifier import (
     VerificationResult,
     export_audit_excel,
     verify_kadus_pdf,
+    verify_label_pdf,
 )
 from app.core.security import (
     sanitize_filename,
@@ -91,6 +116,8 @@ from app.ui.components import (
     CleanMetricBar,
     KadusRowItem,
     VoterPreviewTable,
+    LabelGuestPreviewTable,
+    LabelSheetPreviewCanvas,
     StatusBadge,
     FilterStatusBanner,
     InAppToastBanner,
@@ -162,7 +189,7 @@ class MainWindow(ctk.CTk):
             try:
                 import ctypes
                 ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
-                    "danangsatria.votermail.engine"
+                    "danangsatria.mailcraft"
                 )
             except Exception:
                 pass
@@ -176,7 +203,7 @@ class MainWindow(ctk.CTk):
         ctk.set_appearance_mode(self.theme.name)
         ctk.set_default_color_theme("blue")
 
-        self.title("VoterMail Engine — Otomasi Surat Pemberitahuan Pemilih")
+        self.title(f"{__app_name__} v{__version__} — Surat Massal & Label Undangan")
         self.geometry("1340x940")
         self.minsize(1180, 820)
         self.configure(fg_color=THEME["bg_root"])
@@ -184,17 +211,28 @@ class MainWindow(ctk.CTk):
         self.worker_queue: queue.Queue[tuple[str, Any]] = queue.Queue()
         self.cancel_event = threading.Event()
         self.is_processing = False
+        self.app_mode: str = self.cfg.app_mode if self.cfg.app_mode in APP_MODE_OPTIONS else APP_MODE_MAILING
 
         self.word_check_result: WordCheckResult | None = None
         self.excel_scan_result: PreFlightScanResult | None = None
         self.word_ready: bool = False
         self.excel_ready: bool = False
 
+        self.label_scan_result: LabelScanResult | None = None
+        self.label_ready: bool = False
+        self.label_sheet_rows: dict[str, KadusRowItem] = {}
+        self.label_excel_fingerprint: tuple[str, float, int] | None = None
+        self.label_file_dirty: bool = False
+        self.label_status_text: str = "Belum ada berkas Excel tamu yang dipindai. Pilih berkas Excel atau klik 'Buat Contoh Excel'."
+        self.mailing_status_text: str = "Belum ada berkas Excel DPT yang dipindai. Pilih berkas Excel di kartu 1 untuk menampilkan daftar wilayah."
+
         self.kadus_rows: dict[str, KadusRowItem] = {}
         self.log_history_all: list[str] = []
         self.log_history_preview: list[str] = []
         self.log_history_audit: list[str] = []
         self.current_log_tab = "preview"
+        self._mailing_activity_tab = "Pratinjau Pemilih"
+        self._label_activity_tab = "Pratinjau Tamu"
 
         self.start_process_time: float = 0.0
 
@@ -207,12 +245,15 @@ class MainWindow(ctk.CTk):
         self.custom_column_map: dict[str, int] | None = None
 
         self._build_ui()
+        self._switch_app_mode(self.app_mode, save_cfg=False)
         self._poll_worker_queue()
 
         if self.cfg.word_path and os.path.exists(self.cfg.word_path):
             self.after(300, self._run_word_check)
         if self.cfg.excel_path and os.path.exists(self.cfg.excel_path):
             self.after(600, self._run_excel_scan)
+        if self.cfg.label_excel_path and os.path.exists(self.cfg.label_excel_path):
+            self.after(750, self._run_label_excel_scan)
 
         self.latest_update_info: dict[str, Any] | None = None
         self.has_shown_startup_update_modal = False
@@ -225,8 +266,11 @@ class MainWindow(ctk.CTk):
     def _on_f5_refresh(self) -> None:
         if self.is_processing:
             return
-        self._run_word_check()
-        self._run_excel_scan()
+        if self.app_mode == APP_MODE_LABEL:
+            self._run_label_excel_scan()
+        else:
+            self._run_word_check()
+            self._run_excel_scan()
 
     def _on_close_window(self) -> None:
         if self.is_processing:
@@ -340,15 +384,32 @@ class MainWindow(ctk.CTk):
             status="ready",
             theme=self.theme,
         )
-        self.badge_version.pack(side="left", padx=10)
+        self.badge_version.pack(side="left", padx=(10, 12))
 
-        app_sub = ctk.CTkLabel(
+        self.mode_segment = ctk.CTkSegmentedButton(
+            title_top,
+            values=APP_MODE_OPTIONS,
+            font=ctk.CTkFont(family=self.theme.font_family_main, size=11, weight="bold"),
+            command=self._on_mode_segment_changed,
+            height=30,
+            corner_radius=8,
+            fg_color=THEME["bg_surface"],
+            selected_color="#2563EB",
+            selected_hover_color="#1D4ED8",
+            unselected_color=THEME["bg_surface"],
+            unselected_hover_color=THEME["btn_secondary_hover"],
+            text_color=THEME["text_primary"],
+        )
+        self.mode_segment.set(self.app_mode)
+        self.mode_segment.pack(side="left")
+
+        self.app_sub_label = ctk.CTkLabel(
             title_container,
-            text="Otomasi Surat Pemberitahuan Pemilih Pilkades Karangjengkol",
+            text="Otomasi Surat Massal & Dokumen Administrasi",
             font=ctk.CTkFont(family=self.theme.font_family_main, size=11),
             text_color=THEME["text_secondary"],
         )
-        app_sub.pack(anchor="w")
+        self.app_sub_label.pack(anchor="w")
 
         header_right = ctk.CTkFrame(self.header_frame, fg_color="transparent")
         header_right.pack(side="right", padx=20, pady=10)
@@ -487,15 +548,19 @@ class MainWindow(ctk.CTk):
         header = ctk.CTkFrame(self.card_sources, fg_color="transparent")
         header.pack(fill="x", padx=14, pady=(10, 6))
 
-        ctk.CTkLabel(
+        self.card1_title_label = ctk.CTkLabel(
             header,
             text="1. Sumber Dokumen",
             font=ctk.CTkFont(family=self.theme.font_family_main, size=13, weight="bold"),
             text_color=THEME["text_primary"],
-        ).pack(side="left")
+        )
+        self.card1_title_label.pack(side="left")
+
+        self.mailing_sources_container = ctk.CTkFrame(self.card_sources, fg_color="transparent")
+        self.mailing_sources_container.pack(fill="x")
 
         self.doc_row_word = DocumentSourceRow(
-            self.card_sources,
+            self.mailing_sources_container,
             doc_type="Dokumen Master Word",
             initial_path=self.cfg.word_path,
             theme=self.theme,
@@ -507,7 +572,7 @@ class MainWindow(ctk.CTk):
         self.doc_row_word.pack(fill="x", padx=12, pady=(0, 6))
 
         self.doc_row_excel = DocumentSourceRow(
-            self.card_sources,
+            self.mailing_sources_container,
             doc_type="Data Pemilih Excel DPT",
             initial_path=self.cfg.excel_path,
             theme=self.theme,
@@ -517,6 +582,217 @@ class MainWindow(ctk.CTk):
             recheck_label="Scan Ulang",
         )
         self.doc_row_excel.pack(fill="x", padx=12, pady=(0, 8))
+
+        self.label_sources_container = ctk.CTkFrame(self.card_sources, fg_color="transparent")
+
+        self.doc_row_label_excel = DocumentSourceRow(
+            self.label_sources_container,
+            doc_type="Data Tamu Excel (.xlsx)",
+            initial_path=self.cfg.label_excel_path,
+            theme=self.theme,
+            on_browse=self._browse_label_excel_file,
+            on_recheck=self._run_label_excel_scan,
+            browse_label="Pilih File Excel",
+            secondary_action_label="Buat Contoh Excel",
+            on_secondary_action=self._create_sample_label_excel,
+            recheck_label="Scan Ulang",
+        )
+        self.doc_row_label_excel.pack(fill="x", padx=12, pady=(0, 6))
+
+        self.label_settings_card = ctk.CTkFrame(
+            self.label_sources_container,
+            fg_color=THEME["bg_surface"],
+            border_color=THEME["border_surface"],
+            border_width=1,
+            corner_radius=self.theme.corner_radius_inner,
+        )
+        self.label_settings_card.pack(fill="x", padx=12, pady=(0, 8))
+
+        ls_inner = ctk.CTkFrame(self.label_settings_card, fg_color="transparent")
+        ls_inner.pack(fill="x", padx=12, pady=8)
+
+        ls_hdr = ctk.CTkFrame(ls_inner, fg_color="transparent")
+        ls_hdr.pack(fill="x", pady=(0, 6))
+
+        ctk.CTkLabel(
+            ls_hdr,
+            text="Pengaturan Kertas & Format Label",
+            font=ctk.CTkFont(family=self.theme.font_family_main, size=11, weight="bold"),
+            text_color=THEME["text_secondary"],
+        ).pack(side="left")
+
+        ctk.CTkLabel(
+            ls_hdr,
+            text="Stiker 103 • 137 × 205 mm (32 × 64 mm)",
+            font=ctk.CTkFont(family=self.theme.font_family_mono, size=10, weight="bold"),
+            text_color=THEME["status_info_text"],
+        ).pack(side="right")
+
+        orient_row = ctk.CTkFrame(ls_inner, fg_color="transparent")
+        orient_row.pack(fill="x", pady=(0, 6))
+
+        ctk.CTkLabel(
+            orient_row,
+            text="Orientasi Kertas:",
+            width=112,
+            anchor="w",
+            font=ctk.CTkFont(family=self.theme.font_family_main, size=11, weight="bold"),
+            text_color=THEME["text_secondary"],
+        ).pack(side="left")
+
+        self._orient_labels = {
+            LABEL_ORIENTATION_LANDSCAPE: "Landscape (205×137 • 3×4)",
+            LABEL_ORIENTATION_PORTRAIT: "Portrait (137×205 • 4×3)",
+        }
+        self.label_orient_segment = ctk.CTkSegmentedButton(
+            orient_row,
+            values=list(self._orient_labels.values()),
+            font=ctk.CTkFont(family=self.theme.font_family_main, size=11, weight="bold"),
+            command=lambda _v: self._on_label_settings_changed(),
+            height=28,
+            corner_radius=6,
+            fg_color=THEME["bg_elevated"],
+            selected_color="#2563EB",
+            selected_hover_color="#1D4ED8",
+            unselected_color=THEME["bg_elevated"],
+            unselected_hover_color=THEME["bg_hover"],
+            text_color=THEME["text_primary"],
+        )
+        self.label_orient_segment.set(self._orient_labels.get(self.cfg.label_orientation, self._orient_labels[LABEL_ORIENTATION_LANDSCAPE]))
+        self.label_orient_segment.pack(side="left", fill="x", expand=True)
+
+        fmt_row = ctk.CTkFrame(ls_inner, fg_color="transparent")
+        fmt_row.pack(fill="x", pady=(0, 6))
+
+        self.var_label_di = ctk.BooleanVar(value=self.cfg.label_show_di)
+        self.chk_label_di = ctk.CTkCheckBox(
+            fmt_row,
+            text='Sisipkan "di"',
+            variable=self.var_label_di,
+            command=self._on_label_settings_changed,
+            font=ctk.CTkFont(family=self.theme.font_family_main, size=11, weight="bold"),
+            text_color=THEME["text_primary"],
+            fg_color=THEME["btn_primary_bg"],
+            hover_color=THEME["btn_primary_hover"],
+            border_color=THEME["border_surface"],
+            corner_radius=4,
+            width=105,
+        )
+        self.chk_label_di.pack(side="left")
+
+        ctk.CTkLabel(
+            fmt_row,
+            text="Jika kosong:",
+            font=ctk.CTkFont(family=self.theme.font_family_main, size=11),
+            text_color=THEME["text_secondary"],
+        ).pack(side="left", padx=(6, 4))
+
+        self.entry_label_empty = ctk.CTkEntry(
+            fmt_row,
+            width=92,
+            height=28,
+            fg_color=THEME["bg_card"],
+            border_color=THEME["border_surface"],
+            border_width=1,
+            corner_radius=6,
+            font=ctk.CTkFont(family=self.theme.font_family_main, size=11),
+            text_color=THEME["text_primary"],
+        )
+        self.entry_label_empty.insert(0, self.cfg.label_empty_place or "Tempat")
+        self.entry_label_empty.pack(side="left", padx=(0, 8))
+        self.entry_label_empty.bind("<KeyRelease>", lambda _e: self._on_label_settings_changed(save_cfg=False))
+        self.entry_label_empty.bind("<FocusOut>", lambda _e: self._on_label_settings_changed())
+
+        ctk.CTkLabel(
+            fmt_row,
+            text="Font:",
+            font=ctk.CTkFont(family=self.theme.font_family_main, size=11),
+            text_color=THEME["text_secondary"],
+        ).pack(side="left", padx=(2, 4))
+
+        self.label_font_menu = ctk.CTkOptionMenu(
+            fmt_row,
+            values=LABEL_FONT_OPTIONS,
+            width=138,
+            height=28,
+            fg_color=THEME["btn_secondary_bg"],
+            button_color=THEME["btn_secondary_hover"],
+            button_hover_color=THEME["btn_secondary_hover"],
+            corner_radius=6,
+            font=ctk.CTkFont(family=self.theme.font_family_main, size=11),
+            text_color=THEME["text_primary"],
+            dropdown_fg_color=THEME["bg_card"],
+            dropdown_text_color=THEME["text_primary"],
+            dropdown_hover_color=THEME["bg_hover"],
+            command=lambda _v: self._on_label_settings_changed(),
+        )
+        self.label_font_menu.set(self.cfg.label_font if self.cfg.label_font in LABEL_FONT_OPTIONS else "Inter")
+        self.label_font_menu.pack(side="left", fill="x", expand=True)
+
+        opt_row = ctk.CTkFrame(ls_inner, fg_color="transparent")
+        opt_row.pack(fill="x", pady=(0, 6))
+
+        self.var_label_uppercase = ctk.BooleanVar(value=self.cfg.label_uppercase)
+        self.chk_label_uppercase = ctk.CTkCheckBox(
+            opt_row,
+            text="Kapital Semua (UPPERCASE)",
+            variable=self.var_label_uppercase,
+            command=self._on_label_settings_changed,
+            font=ctk.CTkFont(family=self.theme.font_family_main, size=11),
+            text_color=THEME["text_secondary"],
+            fg_color=THEME["btn_primary_bg"],
+            hover_color=THEME["btn_primary_hover"],
+            border_color=THEME["border_surface"],
+            corner_radius=4,
+        )
+        self.chk_label_uppercase.pack(side="left", padx=(0, 14))
+
+        self.var_label_yth = ctk.BooleanVar(value=self.cfg.label_show_yth)
+        self.chk_label_yth = ctk.CTkCheckBox(
+            opt_row,
+            text="Tampilkan 'Kepada Yth.'",
+            variable=self.var_label_yth,
+            command=self._on_label_settings_changed,
+            font=ctk.CTkFont(family=self.theme.font_family_main, size=11),
+            text_color=THEME["text_secondary"],
+            fg_color=THEME["btn_primary_bg"],
+            hover_color=THEME["btn_primary_hover"],
+            border_color=THEME["border_surface"],
+            corner_radius=4,
+        )
+        self.chk_label_yth.pack(side="left")
+
+        cal_row = ctk.CTkFrame(ls_inner, fg_color="transparent")
+        cal_row.pack(fill="x")
+
+        ctk.CTkLabel(
+            cal_row,
+            text="Mulai Kotak:",
+            font=ctk.CTkFont(family=self.theme.font_family_main, size=11, weight="bold"),
+            text_color=THEME["text_secondary"],
+        ).pack(side="left", padx=(0, 4))
+
+        self.label_start_slot_menu = ctk.CTkOptionMenu(
+            cal_row,
+            values=[str(i) for i in range(1, 13)],
+            width=60,
+            height=28,
+            fg_color=THEME["btn_secondary_bg"],
+            button_color=THEME["btn_secondary_hover"],
+            button_hover_color=THEME["btn_secondary_hover"],
+            corner_radius=6,
+            font=ctk.CTkFont(family=self.theme.font_family_mono, size=11, weight="bold"),
+            text_color=THEME["text_primary"],
+            dropdown_fg_color=THEME["bg_card"],
+            dropdown_text_color=THEME["text_primary"],
+            dropdown_hover_color=THEME["bg_hover"],
+            command=lambda _v: self._on_label_settings_changed(),
+        )
+        self.label_start_slot_menu.set(str(max(1, min(12, self.cfg.label_start_slot))))
+        self.label_start_slot_menu.pack(side="left", padx=(0, 10))
+
+        self.entry_offset_x = self._create_offset_stepper(cal_row, "Geser X (mm):", self.cfg.label_offset_x_mm)
+        self.entry_offset_y = self._create_offset_stepper(cal_row, "Geser Y (mm):", self.cfg.label_offset_y_mm)
 
     def _build_card_kadus(self, parent: ctk.CTkFrame) -> None:
         self.card_kadus = ctk.CTkFrame(
@@ -531,12 +807,13 @@ class MainWindow(ctk.CTk):
         header = ctk.CTkFrame(self.card_kadus, fg_color="transparent")
         header.pack(fill="x", padx=14, pady=(10, 6))
 
-        ctk.CTkLabel(
+        self.card2_title_label = ctk.CTkLabel(
             header,
             text="2. Pilih Wilayah Cetak (Kadus / RW)",
             font=ctk.CTkFont(family=self.theme.font_family_main, size=13, weight="bold"),
             text_color=THEME["text_primary"],
-        ).pack(side="left")
+        )
+        self.card2_title_label.pack(side="left")
 
         btn_box = ctk.CTkFrame(header, fg_color="transparent")
         btn_box.pack(side="right")
@@ -585,9 +862,17 @@ class MainWindow(ctk.CTk):
         )
         self.sheets_scroll_frame.pack(fill="both", expand=True, padx=12, pady=(0, 6))
 
+        self.label_sheets_scroll_frame = ctk.CTkScrollableFrame(
+            self.card_kadus,
+            fg_color=THEME["bg_surface"],
+            border_color=THEME["border_surface"],
+            border_width=1,
+            corner_radius=self.theme.corner_radius_inner,
+        )
+
         self.excel_status_bar = ctk.CTkLabel(
             self.card_kadus,
-            text="Belum ada berkas Excel DPT yang dipindai. Pilih berkas Excel di kartu 1 untuk menampilkan daftar wilayah.",
+            text=self.mailing_status_text,
             font=ctk.CTkFont(family=self.theme.font_family_main, size=11),
             text_color=THEME["text_muted"],
             anchor="w",
@@ -607,18 +892,49 @@ class MainWindow(ctk.CTk):
         header = ctk.CTkFrame(self.card_exec, fg_color="transparent")
         header.pack(fill="x", padx=16, pady=(10, 6))
 
-        ctk.CTkLabel(
+        self.card3_title_label = ctk.CTkLabel(
             header,
             text="3. Pengaturan & Cetak PDF",
             font=ctk.CTkFont(family=self.theme.font_family_main, size=13, weight="bold"),
             text_color=THEME["text_primary"],
-        ).pack(side="left")
+        )
+        self.card3_title_label.pack(side="left")
 
-        hdr_right = ctk.CTkFrame(header, fg_color="transparent")
-        hdr_right.pack(side="right")
+        self.exec_hdr_right = ctk.CTkFrame(header, fg_color="transparent")
+        self.exec_hdr_right.pack(side="right")
+
+        self.btn_label_test_hvs = ctk.CTkButton(
+            self.exec_hdr_right,
+            text="Cetak Uji Garis (HVS)",
+            width=142,
+            height=28,
+            fg_color=THEME["btn_secondary_bg"],
+            hover_color=THEME["btn_secondary_hover"],
+            border_color=THEME["btn_secondary_border"],
+            border_width=1,
+            corner_radius=self.theme.corner_radius_inner,
+            font=ctk.CTkFont(family=self.theme.font_family_main, size=11, weight="bold"),
+            text_color=THEME["btn_secondary_text"],
+            command=self._print_label_cut_guides,
+        )
+
+        self.btn_label_preview_sheet = ctk.CTkButton(
+            self.exec_hdr_right,
+            text="Pratinjau 1 Lembar",
+            width=130,
+            height=28,
+            fg_color=THEME["btn_accent_soft_bg"],
+            hover_color=THEME["btn_accent_soft_hover"],
+            border_color=THEME["btn_accent_soft_border"],
+            border_width=1,
+            corner_radius=self.theme.corner_radius_inner,
+            font=ctk.CTkFont(family=self.theme.font_family_main, size=11, weight="bold"),
+            text_color=THEME["btn_accent_soft_text"],
+            command=self._preview_label_one_sheet,
+        )
 
         self.btn_preview_header = ctk.CTkButton(
-            hdr_right,
+            self.exec_hdr_right,
             text="Pratinjau 1 Halaman",
             width=140,
             height=28,
@@ -633,7 +949,7 @@ class MainWindow(ctk.CTk):
         )
         self.btn_preview_header.pack(side="left", padx=(0, 8))
 
-        self.badge_mailing = StatusBadge(hdr_right, "Menunggu Word & Excel", "neutral", self.theme)
+        self.badge_mailing = StatusBadge(self.exec_hdr_right, "Menunggu Word & Excel", "neutral", self.theme)
         self.badge_mailing.pack(side="left")
 
         out_row = ctk.CTkFrame(self.card_exec, fg_color="transparent")
@@ -694,14 +1010,14 @@ class MainWindow(ctk.CTk):
         )
         self.btn_open_output.pack(side="left")
 
-        ctrl_row = ctk.CTkFrame(self.card_exec, fg_color="transparent")
-        ctrl_row.pack(fill="x", padx=16, pady=(0, 6))
+        self.ctrl_row = ctk.CTkFrame(self.card_exec, fg_color="transparent")
+        self.ctrl_row.pack(fill="x", padx=16, pady=(0, 6))
 
-        addr_box = ctk.CTkFrame(ctrl_row, fg_color="transparent")
-        addr_box.pack(side="left")
+        self.addr_box = ctk.CTkFrame(self.ctrl_row, fg_color="transparent")
+        self.addr_box.pack(side="left")
 
         ctk.CTkLabel(
-            addr_box,
+            self.addr_box,
             text="Format Alamat:",
             width=135,
             anchor="w",
@@ -710,7 +1026,7 @@ class MainWindow(ctk.CTk):
         ).pack(side="left", padx=(0, 8))
 
         self.address_mode_menu = ctk.CTkOptionMenu(
-            addr_box,
+            self.addr_box,
             values=ADDRESS_FORMAT_OPTIONS,
             width=280,
             height=28,
@@ -729,7 +1045,22 @@ class MainWindow(ctk.CTk):
         self.address_mode_menu.set(curr_addr)
         self.address_mode_menu.pack(side="left")
 
-        verify_box = ctk.CTkFrame(ctrl_row, fg_color="transparent")
+        self.label_engine_pill = ctk.CTkFrame(
+            self.ctrl_row,
+            fg_color=THEME["status_info_bg"],
+            border_color=THEME["border_surface"],
+            border_width=1,
+            corner_radius=6,
+            height=28,
+        )
+        ctk.CTkLabel(
+            self.label_engine_pill,
+            text="Direct PDF ReportLab • Tanpa MS Word",
+            font=ctk.CTkFont(family=self.theme.font_family_mono, size=10, weight="bold"),
+            text_color=THEME["status_info_text"],
+        ).pack(padx=10, pady=4)
+
+        verify_box = ctk.CTkFrame(self.ctrl_row, fg_color="transparent")
         verify_box.pack(side="right")
 
         self.verify_switch = ctk.CTkSwitch(
@@ -829,7 +1160,7 @@ class MainWindow(ctk.CTk):
             font=ctk.CTkFont(family=self.theme.font_family_main, size=13, weight="bold"),
             text_color=THEME["btn_disabled_text"],
             state="disabled",
-            command=self._start_mailing_process,
+            command=self._on_start_action_clicked,
         )
         self.btn_start.pack(side="left", fill="x", expand=True, padx=(0, 8))
 
@@ -951,6 +1282,8 @@ class MainWindow(ctk.CTk):
         self.activity_content_frame.pack(fill="both", expand=True, padx=14, pady=(0, 8))
 
         self.voter_table = VoterPreviewTable(self.activity_content_frame, self.theme)
+        self.label_guest_table = LabelGuestPreviewTable(self.activity_content_frame, self.theme)
+        self.label_sheet_canvas = LabelSheetPreviewCanvas(self.activity_content_frame, self.theme)
 
         self.audit_textbox = ctk.CTkTextbox(
             self.activity_content_frame,
@@ -1040,13 +1373,233 @@ class MainWindow(ctk.CTk):
             )
 
     def _save_active_config(self) -> None:
+        self.cfg.app_mode = self.app_mode
         self.cfg.word_path = self.doc_row_word.current_path
         self.cfg.excel_path = self.doc_row_excel.current_path
         self.cfg.output_dir = self.output_entry.get().strip()
         self.cfg.address_mode = self.address_mode_menu.get().strip()
         self.cfg.enable_pdf_verification = self.verify_switch.get() == 1
         self.cfg.theme_mode = self.theme.name
+        if hasattr(self, "doc_row_label_excel"):
+            self.cfg.label_excel_path = self.doc_row_label_excel.current_path
+            ls = self._get_label_settings()
+            self.cfg.label_orientation = ls["orientation"]
+            self.cfg.label_font = ls["font_name"]
+            self.cfg.label_show_di = ls["show_di"]
+            self.cfg.label_empty_place = ls["empty_place_default"]
+            self.cfg.label_uppercase = ls["uppercase"]
+            self.cfg.label_show_yth = ls["show_yth"]
+            self.cfg.label_start_slot = ls["start_slot"]
+            self.cfg.label_offset_x_mm = ls["offset_x_mm"]
+            self.cfg.label_offset_y_mm = ls["offset_y_mm"]
         save_app_config(self.cfg)
+
+    def _create_offset_stepper(self, parent: ctk.CTkFrame, label_text: str, initial_val: float) -> ctk.CTkEntry:
+        wrap = ctk.CTkFrame(parent, fg_color="transparent")
+        wrap.pack(side="left", padx=(0, 8))
+
+        ctk.CTkLabel(
+            wrap,
+            text=label_text,
+            font=ctk.CTkFont(family=self.theme.font_family_main, size=11),
+            text_color=THEME["text_secondary"],
+        ).pack(side="left", padx=(0, 4))
+
+        entry = ctk.CTkEntry(
+            wrap,
+            width=46,
+            height=28,
+            justify="center",
+            fg_color=THEME["bg_card"],
+            border_color=THEME["border_surface"],
+            border_width=1,
+            corner_radius=6,
+            font=ctk.CTkFont(family=self.theme.font_family_mono, size=11),
+            text_color=THEME["text_primary"],
+        )
+
+        def step(delta: float) -> None:
+            curr = self._parse_offset_entry(entry)
+            nxt = max(-10.0, min(10.0, round(curr + delta, 1)))
+            entry.delete(0, "end")
+            entry.insert(0, f"{nxt:.1f}")
+            self._on_label_settings_changed()
+
+        btn_minus = ctk.CTkButton(
+            wrap,
+            text="−",
+            width=24,
+            height=28,
+            fg_color=THEME["btn_secondary_bg"],
+            hover_color=THEME["btn_secondary_hover"],
+            border_color=THEME["border_surface"],
+            border_width=1,
+            corner_radius=6,
+            font=ctk.CTkFont(family=self.theme.font_family_mono, size=11, weight="bold"),
+            text_color=THEME["btn_secondary_text"],
+            command=lambda: step(-0.5),
+        )
+        btn_minus.pack(side="left", padx=(0, 2))
+
+        entry.insert(0, f"{max(-10.0, min(10.0, float(initial_val))):.1f}")
+        entry.pack(side="left", padx=2)
+        entry.bind("<FocusOut>", lambda _e: self._on_label_settings_changed())
+        entry.bind("<Return>", lambda _e: self._on_label_settings_changed())
+
+        btn_plus = ctk.CTkButton(
+            wrap,
+            text="+",
+            width=24,
+            height=28,
+            fg_color=THEME["btn_secondary_bg"],
+            hover_color=THEME["btn_secondary_hover"],
+            border_color=THEME["border_surface"],
+            border_width=1,
+            corner_radius=6,
+            font=ctk.CTkFont(family=self.theme.font_family_mono, size=11, weight="bold"),
+            text_color=THEME["btn_secondary_text"],
+            command=lambda: step(0.5),
+        )
+        btn_plus.pack(side="left", padx=(2, 0))
+        return entry
+
+    def _parse_offset_entry(self, entry: ctk.CTkEntry) -> float:
+        try:
+            raw = entry.get().strip().replace(",", ".")
+            val = float(raw) if raw else 0.0
+            return max(-10.0, min(10.0, round(val, 2)))
+        except Exception:
+            return 0.0
+
+    def _get_label_settings(self) -> dict[str, Any]:
+        orient_label = self.label_orient_segment.get() if hasattr(self, "label_orient_segment") else ""
+        orientation = LABEL_ORIENTATION_PORTRAIT if "portrait" in orient_label.lower() else LABEL_ORIENTATION_LANDSCAPE
+        try:
+            start_slot = max(1, min(12, int(self.label_start_slot_menu.get())))
+        except Exception:
+            start_slot = 1
+
+        empty_place = self.entry_label_empty.get().strip() or "Tempat"
+        return {
+            "preset_code": DEFAULT_LABEL_PRESET,
+            "orientation": orientation,
+            "font_name": self.label_font_menu.get().strip() or "Inter",
+            "show_di": bool(self.var_label_di.get()),
+            "empty_place_default": empty_place,
+            "uppercase": bool(self.var_label_uppercase.get()),
+            "show_yth": bool(self.var_label_yth.get()),
+            "start_slot": start_slot,
+            "offset_x_mm": self._parse_offset_entry(self.entry_offset_x),
+            "offset_y_mm": self._parse_offset_entry(self.entry_offset_y),
+        }
+
+    def _on_mode_segment_changed(self, val: str) -> None:
+        if self.is_processing:
+            self.mode_segment.set(self.app_mode)
+            return
+        if val != self.app_mode:
+            self._switch_app_mode(val, save_cfg=True)
+
+    def _switch_app_mode(self, mode: str, save_cfg: bool = True) -> None:
+        target_mode = mode if mode in APP_MODE_OPTIONS else APP_MODE_MAILING
+        self.app_mode = target_mode
+        if hasattr(self, "mode_segment"):
+            self.mode_segment.set(target_mode)
+
+        is_label = (target_mode == APP_MODE_LABEL)
+
+        if is_label:
+            self.app_sub_label.configure(text="Cetak Label Nama Undangan Presisi (Stiker 103 • 137 × 205 mm)")
+            self.card1_title_label.configure(text="1. Sumber Data & Ukuran Label")
+            self.card2_title_label.configure(text="2. Pilih Kelompok Tamu (Sheet)")
+            self.card3_title_label.configure(text="3. Cetak Label PDF")
+
+            self.mailing_sources_container.pack_forget()
+            self.label_sources_container.pack(fill="x")
+
+            self.sheets_scroll_frame.pack_forget()
+            self.label_sheets_scroll_frame.pack(fill="both", expand=True, padx=12, pady=(0, 6), before=self.excel_status_bar)
+            self.excel_status_bar.configure(
+                text=self.label_status_text,
+                text_color=self.theme.status_ready if self.label_ready else THEME["text_muted"],
+            )
+
+            self.btn_preview_header.pack_forget()
+            self.btn_label_test_hvs.pack(side="left", padx=(0, 6), before=self.badge_mailing)
+            self.btn_label_preview_sheet.pack(side="left", padx=(0, 8), before=self.badge_mailing)
+
+            self.addr_box.pack_forget()
+            self.label_engine_pill.pack(side="left")
+
+            self.filter_mode_menu.configure(values=LABEL_FILTER_OPTIONS)
+            self.filter_mode_menu.set(LABEL_FILTER_ALL)
+            self.filter_query_entry.configure(state="normal")
+            self.filter_query_entry.delete(0, "end")
+            self.filter_query_entry.configure(
+                state="disabled",
+                placeholder_text="Semua tamu dalam kelompok terpilih akan dicetak",
+            )
+            self.btn_filter_reset.configure(state="disabled")
+
+            self.activity_tabs.configure(values=["Pratinjau Tamu", "Pratinjau Lembar", "Hasil Cek PDF", "Log Sistem"])
+            target_tab = self._label_activity_tab
+            self.activity_tabs.set(target_tab)
+            self._on_activity_tab_selected(target_tab)
+        else:
+            self.app_sub_label.configure(text="Otomasi Surat Massal & Dokumen Administrasi")
+            self.card1_title_label.configure(text="1. Sumber Dokumen")
+            self.card2_title_label.configure(text="2. Pilih Wilayah Cetak (Kadus / RW)")
+            self.card3_title_label.configure(text="3. Pengaturan & Cetak PDF")
+
+            self.label_sources_container.pack_forget()
+            self.mailing_sources_container.pack(fill="x")
+
+            self.label_sheets_scroll_frame.pack_forget()
+            self.sheets_scroll_frame.pack(fill="both", expand=True, padx=12, pady=(0, 6), before=self.excel_status_bar)
+            self.excel_status_bar.configure(
+                text=self.mailing_status_text,
+                text_color=self.theme.status_ready if self.excel_ready else THEME["text_muted"],
+            )
+
+            self.btn_label_test_hvs.pack_forget()
+            self.btn_label_preview_sheet.pack_forget()
+            self.btn_preview_header.pack(side="left", padx=(0, 8), before=self.badge_mailing)
+
+            self.label_engine_pill.pack_forget()
+            self.addr_box.pack(side="left")
+
+            self.filter_mode_menu.configure(values=FILTER_MODE_OPTIONS)
+            self.filter_mode_menu.set(DEFAULT_FILTER_MODE)
+            self.filter_query_entry.configure(state="normal")
+            self.filter_query_entry.delete(0, "end")
+            self.filter_query_entry.configure(
+                state="disabled",
+                placeholder_text="Semua pemilih dalam Kadus terpilih akan dicetak",
+            )
+            self.btn_filter_reset.configure(state="disabled")
+
+            self.activity_tabs.configure(values=["Pratinjau Pemilih", "Hasil Cek PDF", "Log Sistem"])
+            target_tab = self._mailing_activity_tab
+            self.activity_tabs.set(target_tab)
+            self._on_activity_tab_selected(target_tab)
+
+        if save_cfg:
+            self._save_active_config()
+
+        self._on_filter_changed()
+        self._check_ready_state()
+
+    def _on_label_settings_changed(self, save_cfg: bool = True) -> None:
+        if save_cfg:
+            self._save_active_config()
+        if self.app_mode == APP_MODE_LABEL:
+            self._on_filter_changed()
+
+    def _on_start_action_clicked(self) -> None:
+        if self.app_mode == APP_MODE_LABEL:
+            self._start_label_process()
+        else:
+            self._start_mailing_process()
 
     def _on_address_format_changed(self, val: str) -> None:
         self.cfg.address_mode = val
@@ -1057,6 +1610,25 @@ class MainWindow(ctk.CTk):
         self._log(f"[PENGATURAN] Format alamat diubah: {val}")
 
     def _on_filter_mode_changed(self, mode: str) -> None:
+        if self.app_mode == APP_MODE_LABEL:
+            if mode == LABEL_FILTER_ALL:
+                self.filter_query_entry.delete(0, "end")
+                self.filter_query_entry.configure(
+                    state="disabled",
+                    placeholder_text="Semua tamu dalam kelompok terpilih akan dicetak",
+                )
+                self.btn_filter_reset.configure(state="disabled")
+            else:
+                self.filter_query_entry.configure(state="normal")
+                if mode == LABEL_FILTER_NUMBER:
+                    self.filter_query_entry.configure(placeholder_text="Ketik nomor/rentang, misal: 1-12, 15")
+                elif mode == LABEL_FILTER_NAME:
+                    self.filter_query_entry.configure(placeholder_text="Ketik nama tamu, misal: Ahmad, Siti")
+                self.btn_filter_reset.configure(state="normal")
+                self.filter_query_entry.focus_set()
+            self._on_filter_changed()
+            return
+
         if mode == FILTER_MODE_ALL:
             self.filter_query_entry.delete(0, "end")
             self.filter_query_entry.configure(
@@ -1078,6 +1650,18 @@ class MainWindow(ctk.CTk):
         self._on_filter_changed()
 
     def _on_filter_reset(self) -> None:
+        if self.app_mode == APP_MODE_LABEL:
+            self.filter_mode_menu.set(LABEL_FILTER_ALL)
+            self.filter_query_entry.delete(0, "end")
+            self.filter_query_entry.configure(
+                state="disabled",
+                placeholder_text="Semua tamu dalam kelompok terpilih akan dicetak",
+            )
+            self.btn_filter_reset.configure(state="disabled")
+            self._on_filter_changed()
+            self.show_toast("Filter tamu di-reset ke Semua Tamu", variant="info")
+            return
+
         self.filter_mode_menu.set(FILTER_MODE_ALL)
         self.filter_query_entry.delete(0, "end")
         self.filter_query_entry.configure(
@@ -1097,7 +1681,12 @@ class MainWindow(ctk.CTk):
         self._filter_debounce_id = self.after(150, self._on_filter_changed)
 
     def _on_filter_changed(self) -> None:
+        if self.app_mode == APP_MODE_LABEL:
+            self._on_label_filter_changed()
+            return
+
         if not self.excel_scan_result:
+            self.metric_bar.update_metrics(0, 0, 0)
             if hasattr(self, "filter_status_banner"):
                 self.filter_status_banner.set_status("all", "Siap cetak: Semua pemilih • Menunggu berkas DPT Excel")
             return
@@ -1263,13 +1852,18 @@ class MainWindow(ctk.CTk):
             self.filter_status_banner.update_theme(self.theme)
         if hasattr(self, "voter_table"):
             self.voter_table.update_theme(self.theme)
-        if hasattr(self, "btn_preview_header"):
-            self.btn_preview_header.configure(
-                fg_color=THEME["btn_accent_soft_bg"],
-                hover_color=THEME["btn_accent_soft_hover"],
-                border_color=THEME["btn_accent_soft_border"],
-                text_color=THEME["btn_accent_soft_text"],
-            )
+        if hasattr(self, "label_guest_table"):
+            self.label_guest_table.update_theme(self.theme)
+        if hasattr(self, "label_sheet_canvas"):
+            self.label_sheet_canvas.update_theme(self.theme)
+        for soft_btn in ("btn_preview_header", "btn_label_preview_sheet"):
+            if hasattr(self, soft_btn):
+                getattr(self, soft_btn).configure(
+                    fg_color=THEME["btn_accent_soft_bg"],
+                    hover_color=THEME["btn_accent_soft_hover"],
+                    border_color=THEME["btn_accent_soft_border"],
+                    text_color=THEME["btn_accent_soft_text"],
+                )
         self._log(f"[TEMA] Mengganti tema visual ke: {mode}")
 
     def _apply_log_tag_styles(self) -> None:
@@ -1451,10 +2045,22 @@ class MainWindow(ctk.CTk):
             self.log_history_all.clear()
             self.log_textbox.delete("1.0", "end")
 
+    def _switch_to_audit_tab(self) -> None:
+        if hasattr(self, "activity_tabs"):
+            self.activity_tabs.set("Hasil Cek PDF")
+        self._on_activity_tab_selected("Hasil Cek PDF")
+
     def _on_activity_tab_selected(self, val: str) -> None:
         self.voter_table.pack_forget()
+        self.label_guest_table.pack_forget()
+        self.label_sheet_canvas.pack_forget()
         self.audit_textbox.pack_forget()
         self.log_textbox.pack_forget()
+
+        if self.app_mode == APP_MODE_LABEL:
+            self._label_activity_tab = val
+        else:
+            self._mailing_activity_tab = val
 
         if hasattr(self, "btn_clear_log"):
             if val == "Log Sistem":
@@ -1465,6 +2071,13 @@ class MainWindow(ctk.CTk):
         if val == "Pratinjau Pemilih":
             self.current_log_tab = "preview"
             self.voter_table.pack(fill="both", expand=True)
+        elif val == "Pratinjau Tamu":
+            self.current_log_tab = "preview"
+            self.label_guest_table.pack(fill="both", expand=True)
+        elif val == "Pratinjau Lembar":
+            self.current_log_tab = "preview"
+            self.label_sheet_canvas.pack(fill="both", expand=True)
+            self.label_sheet_canvas._redraw()
         elif val == "Hasil Cek PDF":
             self.current_log_tab = "audit"
             self.audit_textbox.pack(fill="both", expand=True)
@@ -1519,7 +2132,7 @@ class MainWindow(ctk.CTk):
 
         if res.is_valid:
             self.word_ready = True
-            status_txt = res.format_status_text if res.format_status_text else f"• Mode {mode_desc} Siap Mailing"
+            status_txt = res.format_status_text if res.format_status_text else f"• Mode {res.layout_mode} Siap Mailing"
             self.doc_row_word.set_status(status_txt, "ready")
             self._log(f"[WORD SIAP] {res.status_badge}: {shorten_path(res.prepared_docx_path)}")
         else:
@@ -1608,8 +2221,10 @@ class MainWindow(ctk.CTk):
 
         if not voter_sheets:
             self.excel_ready = False
+            self.mailing_status_text = "Tidak ditemukan Sheet DPT yang valid."
             self.doc_row_excel.set_status("Tidak ditemukan Sheet DPT yang valid.", "error")
-            self.excel_status_bar.configure(text="Tidak ditemukan Sheet DPT yang valid.", text_color=self.theme.status_error)
+            if self.app_mode == APP_MODE_MAILING:
+                self.excel_status_bar.configure(text=self.mailing_status_text, text_color=self.theme.status_error)
             self._check_ready_state()
             return
 
@@ -1649,22 +2264,28 @@ class MainWindow(ctk.CTk):
             else:
                 status_bar_txt = f"✓ Format Kustom Terpetakan ({res.total_sheets} Wilayah • {format_int_id(res.total_voters)} Pemilih). Siap Mailing."
             self.doc_row_excel.set_status(status_txt, "ready")
-            self.excel_status_bar.configure(
-                text=status_bar_txt,
-                text_color=self.theme.status_ready,
-            )
+            self.mailing_status_text = status_bar_txt
+            if self.app_mode == APP_MODE_MAILING:
+                self.excel_status_bar.configure(
+                    text=status_bar_txt,
+                    text_color=self.theme.status_ready,
+                )
         elif res.schema_type == "PERLU_PEMETAAN_MANUAL":
             self.doc_row_excel.set_status("Perlu Pemetaan Kolom • Klik 'Atur Kolom'", "warning")
-            self.excel_status_bar.configure(
-                text="Perhatian: Kolom Nama Pemilih belum terdeteksi. Silakan klik 'Atur Kolom'.",
-                text_color=self.theme.status_warning,
-            )
+            self.mailing_status_text = "Perhatian: Kolom Nama Pemilih belum terdeteksi. Silakan klik 'Atur Kolom'."
+            if self.app_mode == APP_MODE_MAILING:
+                self.excel_status_bar.configure(
+                    text=self.mailing_status_text,
+                    text_color=self.theme.status_warning,
+                )
         else:
             self.doc_row_excel.set_status(f"Perlu Perhatian • Ditemukan {len(res.all_issues)} anomali", "warning")
-            self.excel_status_bar.configure(
-                text=f"Perhatian: Ditemukan {len(res.all_issues)} anomali pada data pemilih.",
-                text_color=self.theme.status_warning,
-            )
+            self.mailing_status_text = f"Perhatian: Ditemukan {len(res.all_issues)} anomali pada data pemilih."
+            if self.app_mode == APP_MODE_MAILING:
+                self.excel_status_bar.configure(
+                    text=self.mailing_status_text,
+                    text_color=self.theme.status_warning,
+                )
 
         if res.preview_samples:
             self._log("=== PRATINJAU DATA PEMILIH (5 BARIS PERTAMA) ===", category="preview")
@@ -1702,28 +2323,72 @@ class MainWindow(ctk.CTk):
                     self.excel_scan_result = None
                     self._check_ready_state()
 
+            lbl_path = self.cfg.label_excel_path
+            if lbl_path and os.path.exists(lbl_path) and self.label_excel_fingerprint:
+                curr_fp = get_label_excel_fingerprint(lbl_path)
+                if curr_fp != self.label_excel_fingerprint and not self.label_file_dirty:
+                    self.label_file_dirty = True
+                    self.doc_row_label_excel.set_status("[File Diperbarui - Klik Scan Ulang]", "warning")
+                    self.label_ready = False
+                    self.label_scan_result = None
+                    self._check_ready_state()
+
         self.after(3000, self._check_external_file_changes)
 
     def _select_all_sheets(self) -> None:
-        for row in self.kadus_rows.values():
+        target_map = self.label_sheet_rows if self.app_mode == APP_MODE_LABEL else self.kadus_rows
+        for row in target_map.values():
             row.checkbox_var.set(True)
         self._update_selected_metrics()
 
     def _deselect_all_sheets(self) -> None:
-        for row in self.kadus_rows.values():
+        target_map = self.label_sheet_rows if self.app_mode == APP_MODE_LABEL else self.kadus_rows
+        for row in target_map.values():
             row.checkbox_var.set(False)
         self._update_selected_metrics()
 
     def _update_selected_metrics(self) -> None:
+        if self.app_mode == APP_MODE_LABEL:
+            self._on_label_filter_changed()
+            return
         if not self.excel_scan_result:
             return
         self._on_filter_changed()
 
     def _check_ready_state(self) -> None:
-        selected_count = sum(1 for row in self.kadus_rows.values() if row.checkbox_var.get())
-
         if self.is_processing:
             return
+
+        if self.app_mode == APP_MODE_LABEL:
+            selected_count = sum(1 for row in self.label_sheet_rows.values() if row.checkbox_var.get())
+            if self.label_ready and selected_count > 0:
+                self.btn_start.configure(
+                    state="normal",
+                    text="Buat Label PDF Sekarang",
+                    fg_color=THEME["btn_primary_bg"],
+                    hover_color=THEME["btn_primary_hover"],
+                    text_color=THEME["btn_primary_text"],
+                )
+                self.badge_mailing.set_status("Siap Cetak Label", "ready")
+            elif selected_count == 0 and self.label_ready:
+                self.btn_start.configure(
+                    state="disabled",
+                    text="Pilih Minimal 1 Kelompok Tamu",
+                    fg_color=THEME["btn_disabled_bg"],
+                    text_color=THEME["btn_disabled_text"],
+                )
+                self.badge_mailing.set_status("Pilih Kelompok", "neutral")
+            else:
+                self.btn_start.configure(
+                    state="disabled",
+                    text="Pilih Berkas Excel Tamu Dahulu",
+                    fg_color=THEME["btn_disabled_bg"],
+                    text_color=THEME["btn_disabled_text"],
+                )
+                self.badge_mailing.set_status("Menunggu Data Tamu", "neutral")
+            return
+
+        selected_count = sum(1 for row in self.kadus_rows.values() if row.checkbox_var.get())
 
         if self.word_ready and self.excel_ready and selected_count > 0:
             self.btn_start.configure(
@@ -1750,6 +2415,556 @@ class MainWindow(ctk.CTk):
                 text_color=THEME["btn_disabled_text"],
             )
             self.badge_mailing.set_status("Menunggu Word & Excel", "neutral")
+
+    def _browse_label_excel_file(self) -> None:
+        path = filedialog.askopenfilename(
+            title="Pilih File Excel Daftar Tamu",
+            filetypes=[("File Excel", "*.xlsx;*.xls"), ("Semua File", "*.*")],
+        )
+        if path:
+            self.cfg.label_excel_path = path
+            self.doc_row_label_excel.set_file(path)
+            self._save_active_config()
+            self._run_label_excel_scan()
+
+    def _create_sample_label_excel(self) -> None:
+        TEMPLATES_DIR.mkdir(parents=True, exist_ok=True)
+        dest = filedialog.asksaveasfilename(
+            title="Simpan File Contoh Daftar Tamu (.xlsx)",
+            initialdir=str(TEMPLATES_DIR),
+            initialfile="Contoh_Daftar_Tamu_103.xlsx",
+            defaultextension=".xlsx",
+            filetypes=[("File Excel", "*.xlsx")],
+        )
+        if not dest:
+            return
+        try:
+            saved_path = generate_sample_label_excel(dest)
+            self.cfg.label_excel_path = saved_path
+            self.doc_row_label_excel.set_file(saved_path)
+            self._save_active_config()
+            self._log(f"[LABEL] File contoh daftar tamu dibuat: {shorten_path(saved_path)}")
+            self.show_toast("✓ File contoh daftar tamu (24 tamu, 2 sheet) siap digunakan.", variant="success")
+            self._run_label_excel_scan()
+        except Exception as exc:
+            err_dict = translate_exception_to_user_message(exc, context_label="Contoh Excel Tamu")
+            ModernNotificationModal(
+                parent=self,
+                variant="error",
+                title=err_dict["title"],
+                summary=err_dict["summary"],
+                solution=err_dict["solution"],
+                technical_detail=err_dict["technical_detail"],
+                primary_action_label="Mengerti & Tutup",
+                theme=self.theme,
+            )
+
+    def _run_label_excel_scan(self) -> None:
+        if self.is_processing:
+            return
+        path = self.cfg.label_excel_path
+        if not path or not os.path.exists(path):
+            self.doc_row_label_excel.set_status("Belum ada file Excel tamu.", "neutral")
+            self.label_status_text = "Pilih berkas Excel tamu atau klik 'Buat Contoh Excel' di kartu 1."
+            if self.app_mode == APP_MODE_LABEL:
+                self.excel_status_bar.configure(text=self.label_status_text, text_color=THEME["text_muted"])
+            return
+
+        slot_val = self._get_label_settings()["start_slot"]
+        self.doc_row_label_excel.set_status("Memindai daftar tamu...", "process")
+        self._log(f"[LABEL] Memindai daftar tamu Excel: {os.path.basename(path)}")
+
+        def worker() -> None:
+            try:
+                res = scan_label_excel(path, start_slot=slot_val)
+                self.worker_queue.put(("label_excel_done", (res, path)))
+            except Exception as exc:
+                self.worker_queue.put(("label_excel_error", str(exc)))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _apply_label_excel_results(self, res: LabelScanResult, file_path: str) -> None:
+        self.label_scan_result = res
+        self.doc_row_label_excel.set_file(file_path)
+        self.label_excel_fingerprint = get_label_excel_fingerprint(file_path)
+        self.label_file_dirty = False
+
+        for child in self.label_sheets_scroll_frame.winfo_children():
+            child.destroy()
+        self.label_sheet_rows.clear()
+
+        guest_sheets = [s for s in res.sheet_summaries if s.is_guest_sheet]
+        if not guest_sheets:
+            self.label_ready = False
+            msg = res.all_issues[0].issue if res.all_issues else "Tidak ditemukan daftar tamu yang valid."
+            self.doc_row_label_excel.set_status("Tidak ada daftar tamu valid.", "error")
+            self.label_status_text = msg
+            if self.app_mode == APP_MODE_LABEL:
+                self.excel_status_bar.configure(text=msg, text_color=self.theme.status_error)
+            self._on_label_filter_changed()
+            self._check_ready_state()
+            return
+
+        start_slot = self._get_label_settings()["start_slot"]
+        slot_offset = max(0, min(11, start_slot - 1))
+
+        for s in guest_sheets:
+            sheets_103 = math.ceil((slot_offset + s.total_guests) / 12) if s.total_guests > 0 else 0
+            row = KadusRowItem(
+                self.label_sheets_scroll_frame,
+                sheet_name=s.sheet_name,
+                voter_count=s.total_guests,
+                page_count=sheets_103,
+                is_selected=True,
+                theme=self.theme,
+                on_toggle=self._update_selected_metrics,
+                unit_label="Tamu",
+                page_unit="Lembar 103",
+            )
+            row.pack(fill="x", pady=2, padx=4)
+            self.label_sheet_rows[s.sheet_name] = row
+
+        self.label_ready = True
+        self.doc_row_label_excel.set_status(res.format_status_text, "ready")
+        self.label_status_text = (
+            f"✓ {res.total_sheets} Kelompok Tamu ({format_int_id(res.total_guests)} Orang • "
+            f"{format_int_id(res.total_sheets_103)} Lembar Stiker 103)."
+        )
+        if self.app_mode == APP_MODE_LABEL:
+            self.excel_status_bar.configure(text=self.label_status_text, text_color=self.theme.status_ready)
+        self._log(f"[LABEL SIAP] {res.total_sheets} kelompok, {format_int_id(res.total_guests)} tamu terbaca.")
+        self._on_label_filter_changed()
+        self._check_ready_state()
+
+    def _on_label_filter_changed(self) -> None:
+        ls = self._get_label_settings()
+        start_slot = ls["start_slot"]
+        slot_offset = max(0, min(11, start_slot - 1))
+
+        if not self.label_scan_result or not self.label_ready:
+            if self.app_mode == APP_MODE_LABEL:
+                self.metric_bar.update_label_metrics(0, 0, 0)
+                self.label_guest_table.set_guests(
+                    [],
+                    show_di=ls["show_di"],
+                    empty_place_default=ls["empty_place_default"],
+                    uppercase=ls["uppercase"],
+                    show_yth=ls["show_yth"],
+                )
+                self.label_sheet_canvas.update_preview([], **ls)
+                if hasattr(self, "filter_status_banner"):
+                    self.filter_status_banner.set_status("all", "Siap cetak: Semua tamu • Menunggu berkas Excel tamu")
+            return
+
+        filter_mode = self.filter_mode_menu.get().strip()
+        filter_query = self.filter_query_entry.get().strip()
+        is_mode_active = (filter_mode != LABEL_FILTER_ALL)
+        is_query_filled = bool(filter_query)
+        is_filtered = (is_mode_active and is_query_filled)
+
+        total_matched = 0
+        total_stickers = 0
+        active_sheets = 0
+        preview_guests: list[LabelGuest] = []
+
+        total_unfiltered = sum(
+            s.total_guests
+            for s in self.label_scan_result.sheet_summaries
+            if s.is_guest_sheet and s.sheet_name in self.label_sheet_rows and self.label_sheet_rows[s.sheet_name].checkbox_var.get()
+        )
+
+        for s in self.label_scan_result.sheet_summaries:
+            if not s.is_guest_sheet:
+                continue
+
+            matched = apply_label_filter(s.guests, filter_mode, filter_query) if is_filtered else s.guests
+            m_cnt = len(matched)
+            m_sheets = math.ceil((slot_offset + m_cnt) / 12) if m_cnt > 0 else 0
+
+            if s.sheet_name in self.label_sheet_rows:
+                row = self.label_sheet_rows[s.sheet_name]
+                row.page_count = math.ceil((slot_offset + s.total_guests) / 12) if s.total_guests > 0 else 0
+                row.update_filter_stats(m_cnt, m_sheets, is_filtered)
+
+            if s.sheet_name in self.label_sheet_rows and self.label_sheet_rows[s.sheet_name].checkbox_var.get():
+                if not is_filtered or m_cnt > 0:
+                    active_sheets += 1
+                total_matched += m_cnt
+                total_stickers += m_sheets
+                if len(preview_guests) < 25:
+                    preview_guests.extend(matched[: 25 - len(preview_guests)])
+
+        selected_total = sum(1 for r in self.label_sheet_rows.values() if r.checkbox_var.get())
+
+        if self.app_mode != APP_MODE_LABEL:
+            return
+
+        self.metric_bar.update_label_metrics(active_sheets, total_matched, total_stickers)
+        self.label_guest_table.set_guests(
+            preview_guests,
+            show_di=ls["show_di"],
+            empty_place_default=ls["empty_place_default"],
+            uppercase=ls["uppercase"],
+            show_yth=ls["show_yth"],
+            is_filtered=is_filtered,
+            total_count=total_unfiltered if not is_filtered else self.label_scan_result.total_guests,
+            matched_count=total_matched,
+        )
+        self.label_sheet_canvas.update_preview(
+            preview_guests,
+            orientation=ls["orientation"],
+            font_name=ls["font_name"],
+            show_di=ls["show_di"],
+            empty_place_default=ls["empty_place_default"],
+            uppercase=ls["uppercase"],
+            show_yth=ls["show_yth"],
+            start_slot=ls["start_slot"],
+            offset_x_mm=ls["offset_x_mm"],
+            offset_y_mm=ls["offset_y_mm"],
+        )
+
+        if hasattr(self, "filter_status_banner"):
+            if not is_mode_active:
+                self.btn_filter_reset.configure(state="disabled")
+                self.filter_status_banner.set_status(
+                    "all",
+                    f"Siap cetak: Semua tamu • {format_int_id(total_matched)} tamu ({active_sheets} Sheet • {format_int_id(total_stickers)} Lembar 103)",
+                )
+            elif not is_query_filled:
+                self.btn_filter_reset.configure(state="normal")
+                self.filter_status_banner.set_status(
+                    "empty",
+                    "Ketik kriteria filter pada kolom di atas untuk menyaring tamu",
+                )
+            elif is_filtered and total_matched > 0:
+                self.btn_filter_reset.configure(state="normal")
+                self.filter_status_banner.set_status(
+                    "active",
+                    f"Filter aktif: {format_int_id(total_matched)} tamu cocok ({format_int_id(total_stickers)} Lembar 103) [{filter_mode}: {filter_query}]",
+                )
+            else:
+                self.btn_filter_reset.configure(state="normal")
+                self.filter_status_banner.set_status(
+                    "no_match",
+                    "Tidak ada tamu cocok untuk filter tersebut",
+                )
+
+        if self.is_processing:
+            return
+
+        if is_filtered:
+            if selected_total == 0:
+                self.btn_start.configure(
+                    state="disabled",
+                    text="Pilih Minimal 1 Kelompok Tamu",
+                    fg_color=THEME["btn_disabled_bg"],
+                    text_color=THEME["btn_disabled_text"],
+                )
+            elif total_matched > 0:
+                self.btn_start.configure(
+                    state="normal",
+                    text=f"Cetak Label Terfilter ({format_int_id(total_matched)} Tamu)",
+                    fg_color=THEME["btn_primary_bg"],
+                    hover_color=THEME["btn_primary_hover"],
+                    text_color=THEME["btn_primary_text"],
+                )
+                self.status_detail_label.configure(
+                    text=f"Siap Cetak: {format_int_id(total_matched)} Tamu ({format_int_id(total_stickers)} Lembar 103)"
+                )
+            else:
+                self.btn_start.configure(
+                    state="disabled",
+                    text="Tidak Ada Tamu Cocok",
+                    fg_color=THEME["btn_disabled_bg"],
+                    text_color=THEME["btn_disabled_text"],
+                )
+                self.status_detail_label.configure(text="Tidak ada nama atau nomor tamu yang cocok dengan filter.")
+        else:
+            self._check_ready_state()
+            self.status_detail_label.configure(
+                text=f"Siap Memproses: {format_int_id(total_matched)} Tamu ({format_int_id(total_stickers)} Lembar 103)"
+            )
+
+    def _collect_preview_guests(self) -> list[LabelGuest]:
+        if not self.label_scan_result:
+            return []
+        ls = self._get_label_settings()
+        limit = max(1, 12 - (ls["start_slot"] - 1))
+        filter_mode = self.filter_mode_menu.get().strip()
+        filter_query = self.filter_query_entry.get().strip()
+        is_filtered = (filter_mode != LABEL_FILTER_ALL and bool(filter_query))
+
+        guests: list[LabelGuest] = []
+        for s in self.label_scan_result.sheet_summaries:
+            if not s.is_guest_sheet:
+                continue
+            if s.sheet_name in self.label_sheet_rows and not self.label_sheet_rows[s.sheet_name].checkbox_var.get():
+                continue
+            src = apply_label_filter(s.guests, filter_mode, filter_query) if is_filtered else s.guests
+            guests.extend(src)
+            if len(guests) >= limit:
+                break
+        return guests[:limit]
+
+    def _print_label_cut_guides(self) -> None:
+        out_dir = self.output_entry.get().strip() or str(OUTPUT_DIR.resolve())
+        os.makedirs(out_dir, exist_ok=True)
+        ls = self._get_label_settings()
+        target_pdf = validate_safe_output_path(
+            out_dir,
+            f"Uji_Garis_Kalibrasi_Stiker_103_{ls['orientation']}.pdf",
+        )
+        guests = self._collect_preview_guests()
+        ok, _pages, msg = generate_labels_pdf(
+            guests=guests,
+            output_pdf_path=target_pdf,
+            group_name="Uji Garis HVS Stiker 103",
+            preset_code=ls["preset_code"],
+            orientation=ls["orientation"],
+            font_name=ls["font_name"],
+            show_di=ls["show_di"],
+            empty_place_default=ls["empty_place_default"],
+            uppercase=ls["uppercase"],
+            show_yth=ls["show_yth"],
+            start_slot=ls["start_slot"],
+            offset_x_mm=ls["offset_x_mm"],
+            offset_y_mm=ls["offset_y_mm"],
+            draw_cut_guides=True,
+            max_pages=1,
+        )
+        if ok:
+            self._log(f"[PREVIEW] PDF Uji Garis (HVS) dibuat: {shorten_path(target_pdf)}")
+            try:
+                os.startfile(str(target_pdf))
+            except Exception:
+                pass
+            self.show_toast("✓ PDF Uji Garis (HVS) 1 lembar dibuat. Cetak di HVS lalu terawang dengan stiker 103.", variant="success")
+        else:
+            err_dict = translate_exception_to_user_message(Exception(msg), context_label="Uji Garis HVS")
+            ModernNotificationModal(
+                parent=self,
+                variant="error",
+                title=err_dict["title"],
+                summary=err_dict["summary"],
+                solution=err_dict["solution"],
+                technical_detail=err_dict["technical_detail"],
+                primary_action_label="Mengerti & Tutup",
+                theme=self.theme,
+            )
+
+    def _preview_label_one_sheet(self) -> None:
+        guests = self._collect_preview_guests()
+        if not guests:
+            ModernNotificationModal(
+                parent=self,
+                variant="warning",
+                title="Belum Ada Daftar Tamu",
+                summary="Belum ada tamu dari kelompok yang dicentang untuk dibuat pratinjau.",
+                solution="Pilih berkas Excel daftar tamu atau klik 'Buat Contoh Excel' di kartu 1 terlebih dahulu.",
+                primary_action_label="Mengerti & Tutup",
+                theme=self.theme,
+            )
+            return
+
+        out_dir = self.output_entry.get().strip() or str(OUTPUT_DIR.resolve())
+        os.makedirs(out_dir, exist_ok=True)
+        ls = self._get_label_settings()
+        target_pdf = validate_safe_output_path(out_dir, "Pratinjau_Label_Undangan_1_Lembar.pdf")
+
+        ok, _pages, msg = generate_labels_pdf(
+            guests=guests,
+            output_pdf_path=target_pdf,
+            group_name="Pratinjau 1 Lembar",
+            preset_code=ls["preset_code"],
+            orientation=ls["orientation"],
+            font_name=ls["font_name"],
+            show_di=ls["show_di"],
+            empty_place_default=ls["empty_place_default"],
+            uppercase=ls["uppercase"],
+            show_yth=ls["show_yth"],
+            start_slot=ls["start_slot"],
+            offset_x_mm=ls["offset_x_mm"],
+            offset_y_mm=ls["offset_y_mm"],
+            draw_cut_guides=False,
+            max_pages=1,
+        )
+        if ok:
+            self._log(f"[PREVIEW] Pratinjau 1 lembar label dibuat: {shorten_path(target_pdf)}")
+            try:
+                os.startfile(str(target_pdf))
+            except Exception:
+                pass
+            self.show_toast("✓ Pratinjau 1 lembar stiker 103 berhasil dibuat dan dibuka.", variant="success")
+        else:
+            err_dict = translate_exception_to_user_message(Exception(msg), context_label="Pratinjau Label")
+            ModernNotificationModal(
+                parent=self,
+                variant="error",
+                title=err_dict["title"],
+                summary=err_dict["summary"],
+                solution=err_dict["solution"],
+                technical_detail=err_dict["technical_detail"],
+                primary_action_label="Mengerti & Tutup",
+                theme=self.theme,
+            )
+
+    def _start_label_process(self) -> None:
+        if self.is_processing or not self.label_scan_result:
+            return
+
+        selected_sheets = [
+            s for s in self.label_scan_result.sheet_summaries
+            if s.is_guest_sheet and s.sheet_name in self.label_sheet_rows and self.label_sheet_rows[s.sheet_name].checkbox_var.get()
+        ]
+        if not selected_sheets:
+            ModernNotificationModal(
+                parent=self,
+                variant="warning",
+                title="Belum Ada Kelompok Dipilih",
+                summary="Tidak ada kelompok tamu yang dicentang untuk dicetak.",
+                solution="Centang minimal satu kelompok tamu pada kartu '2. Pilih Kelompok Tamu (Sheet)'.",
+                primary_action_label="Pilih Semua Kelompok",
+                primary_action_callback=self._select_all_sheets,
+                secondary_action_label="Pilih Nanti",
+                theme=self.theme,
+            )
+            return
+
+        filter_mode = self.filter_mode_menu.get().strip()
+        filter_query = self.filter_query_entry.get().strip()
+        is_filtered = (filter_mode != LABEL_FILTER_ALL and bool(filter_query))
+
+        sheets_data: list[tuple[LabelSheetSummary, list[LabelGuest]]] = []
+        for s in selected_sheets:
+            g_list = apply_label_filter(s.guests, filter_mode, filter_query) if is_filtered else s.guests
+            if g_list:
+                sheets_data.append((s, g_list))
+
+        if not sheets_data:
+            ModernNotificationModal(
+                parent=self,
+                variant="warning",
+                title="Tidak Ada Tamu Ditemukan",
+                summary="Kriteria filter yang dimasukkan tidak cocok dengan tamu mana pun pada kelompok terpilih.",
+                solution="Periksa kembali filter nomor atau nama tamu, atau klik tombol reset filter.",
+                primary_action_label="Reset Filter",
+                primary_action_callback=self._on_filter_reset,
+                secondary_action_label="Tutup",
+                theme=self.theme,
+            )
+            return
+
+        output_dir = self.output_entry.get().strip() or str(OUTPUT_DIR.resolve())
+        os.makedirs(output_dir, exist_ok=True)
+        ls = self._get_label_settings()
+        verify_pdf_on = self.verify_switch.get() == 1
+        filter_suffix = build_label_filter_suffix(filter_mode, filter_query) if is_filtered else ""
+
+        self.is_processing = True
+        self.cancel_event.clear()
+        self.start_process_time = time.monotonic()
+        self.time_label.configure(text="Waktu Berjalan: 00:00")
+        self.mode_segment.configure(state="disabled")
+
+        self.btn_start.configure(
+            state="disabled",
+            text="Sedang Membuat Label PDF...",
+            fg_color=THEME["btn_disabled_bg"],
+            text_color=THEME["btn_disabled_text"],
+        )
+        self.btn_cancel.configure(
+            state="normal",
+            fg_color=THEME["btn_danger_bg"],
+            hover_color=THEME["btn_danger_hover"],
+            text_color=THEME["btn_danger_text"],
+        )
+        for row in self.label_sheet_rows.values():
+            row.set_enabled(False)
+            row.reset_status()
+
+        self.badge_mailing.set_status("Memproses...", "process")
+        self.progress_bar.set(0.0)
+
+        total_guests_all = sum(len(g_list) for _, g_list in sheets_data)
+        self._log(
+            f"[CETAK LABEL] Memulai Direct PDF {len(sheets_data)} kelompok "
+            f"({format_int_id(total_guests_all)} tamu • Orientasi: {ls['orientation']})..."
+        )
+
+        def worker() -> None:
+            processed_acc = 0
+            total_pages_acc = 0
+            audit_results: list[VerificationResult] = []
+            try:
+                for s, guests_list in sheets_data:
+                    if self.cancel_event.is_set():
+                        self.worker_queue.put(("process_cancelled", "Dibatalkan oleh pengguna."))
+                        return
+
+                    self.worker_queue.put(("label_sheet_started", s.sheet_name))
+                    safe_name = sanitize_filename(f"LABEL_UNDANGAN_{s.sheet_name}{filter_suffix}")
+                    out_pdf = str(validate_safe_output_path(output_dir, f"{safe_name}.pdf"))
+
+                    def prog_cb(cur: int, _tot: int, sheet: str) -> None:
+                        overall = processed_acc + cur
+                        self.worker_queue.put(("label_progress_update", (overall, total_guests_all, sheet)))
+
+                    ok, pages, msg = generate_labels_pdf(
+                        guests=guests_list,
+                        output_pdf_path=out_pdf,
+                        group_name=s.sheet_name,
+                        preset_code=ls["preset_code"],
+                        orientation=ls["orientation"],
+                        font_name=ls["font_name"],
+                        show_di=ls["show_di"],
+                        empty_place_default=ls["empty_place_default"],
+                        uppercase=ls["uppercase"],
+                        show_yth=ls["show_yth"],
+                        start_slot=ls["start_slot"],
+                        offset_x_mm=ls["offset_x_mm"],
+                        offset_y_mm=ls["offset_y_mm"],
+                        draw_cut_guides=False,
+                        progress_callback=prog_cb,
+                        cancel_event=self.cancel_event,
+                    )
+
+                    if not ok:
+                        if self.cancel_event.is_set():
+                            self.worker_queue.put(("process_cancelled", "Dibatalkan oleh pengguna."))
+                        else:
+                            self.worker_queue.put(("label_sheet_failed", (s.sheet_name, msg)))
+                        return
+
+                    processed_acc += len(guests_list)
+                    total_pages_acc += pages
+
+                    if verify_pdf_on and not self.cancel_event.is_set():
+                        self.worker_queue.put(("verify_started", out_pdf))
+                        ver = verify_label_pdf(
+                            pdf_path=out_pdf,
+                            sheet_name=s.sheet_name,
+                            guests=guests_list,
+                            start_slot=ls["start_slot"],
+                            orientation=ls["orientation"],
+                            preset_code=ls["preset_code"],
+                        )
+                        audit_results.append(ver)
+                        self.worker_queue.put(("label_verify_done", (ver, out_pdf)))
+                    else:
+                        self.worker_queue.put(("label_sheet_completed", (s.sheet_name, out_pdf)))
+
+                if audit_results and verify_pdf_on:
+                    audit_file = export_audit_excel(audit_results, output_dir)
+                    self.worker_queue.put(("audit_exported", audit_file))
+
+                self.worker_queue.put(("label_all_completed", (len(sheets_data), total_guests_all, total_pages_acc)))
+            except Exception as exc:
+                if self.cancel_event.is_set():
+                    self.worker_queue.put(("process_cancelled", "Dibatalkan oleh pengguna."))
+                else:
+                    self.worker_queue.put(("label_sheet_failed", (sheets_data[0][0].sheet_name, str(exc))))
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def _generate_preview(self) -> None:
         if not self.word_check_result or not self.word_check_result.is_valid:
@@ -1866,6 +3081,7 @@ class MainWindow(ctk.CTk):
         self.cancel_event.clear()
         self.start_process_time = time.monotonic()
         self.time_label.configure(text="Waktu Berjalan: 00:00")
+        self.mode_segment.configure(state="disabled")
 
         self.btn_start.configure(
             state="disabled",
@@ -2149,7 +3365,7 @@ class MainWindow(ctk.CTk):
                                 "Status Cek PDF": "Perlu Pemeriksaan Ulang (Ada Selisih)",
                             },
                             primary_action_label="Lihat Hasil Cek PDF",
-                            primary_action_callback=lambda: self.tabview.set("Hasil Cek PDF"),
+                            primary_action_callback=self._switch_to_audit_tab,
                             secondary_action_label="Buka Folder PDF",
                             secondary_action_callback=self._open_output_dir,
                             theme=self.theme,
@@ -2172,6 +3388,130 @@ class MainWindow(ctk.CTk):
                             theme=self.theme,
                         )
 
+                elif msg_type == "label_excel_done":
+                    res_lbl, f_path = payload
+                    self._apply_label_excel_results(res_lbl, f_path)
+
+                elif msg_type == "label_excel_error":
+                    self.label_ready = False
+                    self.doc_row_label_excel.set_status(f"Gagal: {payload}", "error")
+                    self._log(f"[LABEL ERROR] {payload}")
+                    err_dict = translate_exception_to_user_message(Exception(payload), context_label="Excel Daftar Tamu")
+                    ModernNotificationModal(
+                        parent=self,
+                        variant="error",
+                        title=err_dict["title"],
+                        summary=err_dict["summary"],
+                        solution=err_dict["solution"],
+                        technical_detail=err_dict["technical_detail"],
+                        primary_action_label="Mengerti & Tutup",
+                        theme=self.theme,
+                    )
+
+                elif msg_type == "label_sheet_started":
+                    s_name = payload
+                    if s_name in self.label_sheet_rows:
+                        self.label_sheet_rows[s_name].set_printing_active()
+                    self._log(f"[CETAK LABEL] Menyusun Direct PDF untuk kelompok: {s_name}...")
+
+                elif msg_type == "label_progress_update":
+                    cur, tot, s_name = payload
+                    pct = cur / tot if tot > 0 else 0.0
+                    self.progress_bar.set(pct)
+                    self.status_detail_label.configure(
+                        text=f"Selesai: {format_int_id(cur)} / {format_int_id(tot)} Tamu ({pct * 100:.1f}%) • {s_name}"
+                    )
+
+                elif msg_type == "label_sheet_completed":
+                    s_name, out_pdf = payload
+                    if s_name in self.label_sheet_rows:
+                        self.label_sheet_rows[s_name].set_completed(out_pdf)
+                    self._log(f"[SUKSES] Label PDF {s_name} selesai dibuat: {os.path.basename(out_pdf)}")
+
+                elif msg_type == "label_verify_done":
+                    ver, out_pdf = payload
+                    if ver.sheet_name in self.label_sheet_rows:
+                        if ver.is_valid:
+                            self.label_sheet_rows[ver.sheet_name].set_completed(out_pdf)
+                        else:
+                            self.label_sheet_rows[ver.sheet_name].set_error("• Anomali")
+                    self._log(ver.audit_summary, category="audit")
+
+                elif msg_type == "label_sheet_failed":
+                    s_name, err = payload
+                    elapsed = time.monotonic() - self.start_process_time if self.start_process_time > 0 else 0.0
+                    if s_name in self.label_sheet_rows:
+                        self.label_sheet_rows[s_name].set_error("• Gagal")
+                    self._on_process_finished()
+                    self.time_label.configure(text=f"Waktu Berjalan: {format_elapsed_time(elapsed)} (Dihentikan)")
+                    self._log(f"[ERROR] Gagal membuat label {s_name}: {err}")
+                    err_dict = translate_exception_to_user_message(Exception(err), context_label=f"Label {s_name}")
+                    ModernNotificationModal(
+                        parent=self,
+                        variant="error",
+                        title=err_dict["title"],
+                        summary=err_dict["summary"],
+                        solution=err_dict["solution"],
+                        technical_detail=err_dict["technical_detail"],
+                        primary_action_label="Mengerti & Tutup",
+                        theme=self.theme,
+                    )
+
+                elif msg_type == "label_all_completed":
+                    sheet_cnt, total_g, total_pages = payload
+                    elapsed = time.monotonic() - self.start_process_time if self.start_process_time > 0 else 0.0
+                    self._on_process_finished()
+                    self.progress_bar.set(1.0)
+                    self.time_label.configure(text=f"Waktu Berjalan: {format_elapsed_time(elapsed)} (Selesai)")
+                    self.status_detail_label.configure(
+                        text=f"Selesai 100%: {format_int_id(total_g)} Label Tamu ({format_int_id(total_pages)} Lembar 103)"
+                    )
+                    self._log(
+                        f"[SELESAI 100%] Berhasil membuat {sheet_cnt} PDF label ({format_int_id(total_g)} tamu, "
+                        f"{format_int_id(total_pages)} lembar 103) dalam {format_elapsed_time(elapsed)}."
+                    )
+
+                    has_anomaly = any(
+                        "anomali" in row.status_label.cget("text").lower()
+                        for row in self.label_sheet_rows.values()
+                    )
+                    if has_anomaly:
+                        ModernNotificationModal(
+                            parent=self,
+                            variant="warning",
+                            title="Label Selesai dengan Catatan Verifikasi",
+                            summary=f"Sebanyak {sheet_cnt} PDF label dibuat, namun ditemukan selisih verifikasi teks/halaman.",
+                            solution="Buka tab 'Hasil Cek PDF' untuk melihat rincian hasil pemeriksaan.",
+                            info_box={
+                                "Kelompok Selesai": f"{sheet_cnt} Sheet",
+                                "Total Tercetak": f"{format_int_id(total_g)} Label ({format_int_id(total_pages)} Lembar 103)",
+                                "Waktu Berjalan": format_elapsed_time(elapsed),
+                                "Status Cek PDF": "Perlu Pemeriksaan Ulang",
+                            },
+                            primary_action_label="Lihat Hasil Cek PDF",
+                            primary_action_callback=self._switch_to_audit_tab,
+                            secondary_action_label="Buka Folder PDF",
+                            secondary_action_callback=self._open_output_dir,
+                            theme=self.theme,
+                        )
+                    else:
+                        ModernNotificationModal(
+                            parent=self,
+                            variant="success",
+                            title="Label Undangan Siap Cetak",
+                            summary=f"Seluruh PDF label stiker 103 ({sheet_cnt} kelompok, {format_int_id(total_g)} tamu) selesai dibuat dan diverifikasi.",
+                            info_box={
+                                "Kelompok Selesai": f"{sheet_cnt} Sheet",
+                                "Total Tercetak": f"{format_int_id(total_g)} Label ({format_int_id(total_pages)} Lembar 103)",
+                                "Waktu Berjalan": format_elapsed_time(elapsed),
+                                "Status Cek PDF": "Lolos Verifikasi (100% Sesuai)",
+                            },
+                            primary_action_label="Buka Folder Hasil PDF",
+                            primary_action_callback=self._open_output_dir,
+                            secondary_action_label="Selesai",
+                            theme=self.theme,
+                        )
+
         except queue.Empty:
             pass
 
@@ -2179,6 +3519,8 @@ class MainWindow(ctk.CTk):
 
     def _on_process_finished(self) -> None:
         self.is_processing = False
+        if hasattr(self, "mode_segment"):
+            self.mode_segment.configure(state="normal")
         self.btn_cancel.configure(
             state="disabled",
             fg_color=THEME["btn_disabled_bg"],
@@ -2186,6 +3528,8 @@ class MainWindow(ctk.CTk):
             text="Batalkan",
         )
         for row in self.kadus_rows.values():
+            row.set_enabled(True)
+        for row in self.label_sheet_rows.values():
             row.set_enabled(True)
         self._check_ready_state()
 
@@ -2196,7 +3540,10 @@ class MainWindow(ctk.CTk):
         def check_worker() -> None:
             from app.core.updater import check_for_updates
             info = check_for_updates(__version__, timeout=5.0)
-            self.after(0, self._on_update_check_finished, info)
+            try:
+                self.after(0, self._on_update_check_finished, info)
+            except RuntimeError:
+                pass
 
         threading.Thread(target=check_worker, daemon=True).start()
 

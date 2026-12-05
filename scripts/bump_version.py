@@ -1,5 +1,5 @@
-# VoterMail Engine — High-Volume Word & Excel DPT Mail-Merge Automation
-# Created by Danang Satria (https://github.com/Smurffahh/votermail-engine)
+# MailCraft — Dual-Mode Mass Mail & Invitation Label Automation
+# Created by Danang Satria (https://github.com/Smurffahh/mailcraft)
 
 __author__ = "Danang Satria"
 
@@ -94,7 +94,7 @@ def bump_version(
         badge_pat = r"(badge/version-)([\d\.]+)(-[^)]+)"
         if re.search(badge_pat, readme_txt):
             readme_txt = re.sub(badge_pat, rf"\g<1>{new_version}\g<3>", readme_txt)
-        zip_pat = r"(VoterMail_Engine_v)[\d\.]*(_Windows_x64_Portable\.zip)"
+        zip_pat = r"(MailCraft_v)[\d\.]*(_Windows_x64_Portable\.zip)"
         if re.search(zip_pat, readme_txt):
             readme_txt = re.sub(zip_pat, rf"\g<1>{new_version}\g<2>", readme_txt)
         README_FILE.write_text(readme_txt, encoding="utf-8")
@@ -106,7 +106,7 @@ def bump_version(
     print(f"✓ Validasi integritas Monotonic Version Guardrail berhasil untuk v{new_version}")
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="VoterMail Engine — Semantic Feature Version Bumper")
+    parser = argparse.ArgumentParser(description="MailCraft — Semantic Feature Version Bumper")
     parser.add_argument("--version", type=str, default=None, help="Nomor versi baru (contoh: 1.11.0)")
     parser.add_argument("--bump", type=str, choices=["patch", "minor", "major"], default=None, help="Tipe kenaikan versi otomatis")
     parser.add_argument("--title", type=str, required=True, help="Judul singkat rilis fitur")

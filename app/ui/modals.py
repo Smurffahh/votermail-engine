@@ -1,5 +1,5 @@
-# VoterMail Engine — High-Volume Word & Excel DPT Mail-Merge Automation
-# Created by Danang Satria (https://github.com/Smurffahh/votermail-engine)
+# MailCraft — Dual-Mode Mass Mail & Invitation Label Automation
+# Created by Danang Satria (https://github.com/Smurffahh/mailcraft)
 
 __author__ = "Danang Satria"
 
@@ -421,7 +421,7 @@ class AboutModal(ctk.CTkToplevel):
         super().__init__(master)
         self.theme = theme
 
-        self.title("Tentang VoterMail Engine")
+        self.title(f"Tentang {__app_name__}")
         self.geometry("620x640")
         self.minsize(560, 500)
         self.configure(fg_color=THEME["bg_root"])
@@ -496,7 +496,7 @@ class AboutModal(ctk.CTkToplevel):
 
         app_desc = ctk.CTkLabel(
             header_frame,
-            text="Otomasi Cetak Surat Pemberitahuan Pemilih (Model C6) Pilkades",
+            text="Otomasi Surat Massal & Cetak Label Undangan Presisi",
             font=ctk.CTkFont(family=self.theme.font_family_main, size=11),
             text_color=THEME["text_secondary"],
         )
@@ -685,7 +685,7 @@ class UpdateNotificationModal(ctk.CTkToplevel):
         self.update_info = update_info
         latest_ver = update_info.get("latest_version", "Baru")
 
-        self.title(f"Pembaruan Tersedia: VoterMail Engine v{latest_ver}")
+        self.title(f"Pembaruan Tersedia: {__app_name__} v{latest_ver}")
         self.geometry("580x570")
         self.minsize(520, 480)
         self.configure(fg_color=THEME["bg_root"])
@@ -813,7 +813,7 @@ class UpdateNotificationModal(ctk.CTkToplevel):
 
         raw_notes = self.update_info.get("release_notes", "").strip()
         if not raw_notes:
-            raw_notes = "Pembaruan kestabilan, peningkatan performa, dan penyempurnaan antarmuka VoterMail Engine."
+            raw_notes = f"Pembaruan kestabilan, peningkatan performa, dan penyempurnaan antarmuka {__app_name__}."
         self.notes_box.insert("1.0", raw_notes)
         self.notes_box.configure(state="disabled")
 
@@ -828,7 +828,7 @@ class UpdateNotificationModal(ctk.CTkToplevel):
 
         ctk.CTkLabel(
             safe_frame,
-            text="✓ Seluruh file Excel DPT, template Word, dan hasil PDF Anda di folder data/ tetap aman 100% dan tidak akan terhapus.",
+            text="✓ Seluruh berkas Excel, template Word, dan hasil PDF Anda di folder data/ tetap aman 100% dan tidak akan terhapus.",
             font=ctk.CTkFont(family=self.theme.font_family_main, size=10, weight="bold"),
             text_color=THEME["status_ready_text"],
             justify="left",
@@ -961,7 +961,10 @@ class UpdateNotificationModal(ctk.CTkToplevel):
             self.after(0, lambda: self._update_progress(1.0, "Meluncurkan proses pemasangan..."))
 
             app_dir = Path(sys.executable).resolve().parent
-            exe_path = app_dir / "VoterMail_Engine.exe"
+            exe_path = app_dir / "MailCraft.exe"
+            icon_cand = staging_dir.parent / "mailcraft.ico"
+            if not icon_cand.exists():
+                icon_cand = staging_dir.parent / "votermail.ico"
             backup_dir = staging_dir.parent / "backup"
 
             launch_ok, launch_msg = launch_detached_patcher(
@@ -972,7 +975,7 @@ class UpdateNotificationModal(ctk.CTkToplevel):
                 backup_dir=backup_dir,
                 update_mode=update_mode,
                 target_version=target_ver,
-                icon_path=staging_dir.parent / "votermail.ico",
+                icon_path=icon_cand,
                 theme_mode=self.theme.name,
                 is_git=False,
             )
@@ -1036,7 +1039,7 @@ class ColumnMapperModal(ctk.CTkToplevel):
         self.on_apply = on_apply
         self.header_row_index = header_row_index
 
-        self.title("Pemetaan Kolom Excel DPT — VoterMail Engine")
+        self.title(f"Pemetaan Kolom Excel DPT — {__app_name__}")
         self.geometry("540x590")
         self.resizable(False, False)
         self.configure(fg_color=THEME["bg_root"])

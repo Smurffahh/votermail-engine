@@ -1,5 +1,5 @@
-# VoterMail Engine — High-Volume Word & Excel DPT Mail-Merge Automation
-# Created by Danang Satria (https://github.com/Smurffahh/votermail-engine)
+# MailCraft — Dual-Mode Mass Mail & Invitation Label Automation
+# Created by Danang Satria (https://github.com/Smurffahh/mailcraft)
 
 __author__ = "Danang Satria"
 
@@ -9,6 +9,8 @@ from .components import (
     CleanMetricBar,
     KadusRowItem,
     VoterPreviewTable,
+    LabelGuestPreviewTable,
+    LabelSheetPreviewCanvas,
     MetricCard,
     StatusBadge,
     KadusItemRow,
@@ -21,6 +23,8 @@ __all__ = [
     "CleanMetricBar",
     "KadusRowItem",
     "VoterPreviewTable",
+    "LabelGuestPreviewTable",
+    "LabelSheetPreviewCanvas",
     "MetricCard",
     "StatusBadge",
     "KadusItemRow",

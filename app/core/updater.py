@@ -1,5 +1,5 @@
-# VoterMail Engine — High-Volume Word & Excel DPT Mail-Merge Automation
-# Created by Danang Satria (https://github.com/Smurffahh/votermail-engine)
+# MailCraft — Dual-Mode Mass Mail & Invitation Label Automation
+# Created by Danang Satria (https://github.com/Smurffahh/mailcraft)
 
 __author__ = "Danang Satria"
 
@@ -22,12 +22,13 @@ import zipfile
 
 from app.config.settings import BASE_DIR, TEMP_DIR
 from app.config.version import (
+    __app_name__,
     __version__,
     __repository__,
     parse_version_tuple,
 )
 
-GITHUB_API_LATEST_RELEASE_URL = "https://api.github.com/repos/Smurffahh/votermail-engine/releases/latest"
+GITHUB_API_LATEST_RELEASE_URL = "https://api.github.com/repos/Smurffahh/mailcraft/releases/latest"
 
 ALLOWED_UPDATE_HOSTS = {
     "github.com",
@@ -123,7 +124,7 @@ def validate_update_url(url: str) -> bool:
             return False
         if host in ("github.com", "api.github.com"):
             path = parsed.path.lower()
-            if not ("smurffahh/votermail-engine" in path):
+            if "smurffahh/mailcraft" not in path:
                 return False
         return True
     except Exception:
@@ -156,7 +157,7 @@ def check_for_updates(current_version: str = __version__, timeout: float = 5.0) 
         GITHUB_API_LATEST_RELEASE_URL,
         headers={
             "Accept": "application/vnd.github+json",
-            "User-Agent": "VoterMail-Engine",
+            "User-Agent": "MailCraft",
         },
     )
     fallback_res = {
@@ -198,7 +199,7 @@ def check_for_updates(current_version: str = __version__, timeout: float = 5.0) 
                     manifest_asset = a
                 elif name.endswith("_patch.zip") or ("patch" in name and name.endswith(".zip")):
                     patch_asset = a
-                elif name.endswith(".zip") and "votermail" in name:
+                elif name.endswith(".zip") and ("mailcraft" in name or "votermail" in name):
                     full_asset = a
 
             if not full_asset:
@@ -212,7 +213,7 @@ def check_for_updates(current_version: str = __version__, timeout: float = 5.0) 
                 try:
                     m_req = urllib.request.Request(
                         manifest_asset["browser_download_url"],
-                        headers={"User-Agent": "VoterMail-Engine"},
+                        headers={"User-Agent": "MailCraft"},
                     )
                     with urllib.request.urlopen(m_req, timeout=timeout) as m_resp:
                         if m_resp.status == 200:
@@ -260,7 +261,7 @@ def check_for_updates(current_version: str = __version__, timeout: float = 5.0) 
                 "update_available": is_newer,
                 "current_version": current_version,
                 "latest_version": latest_clean,
-                "release_title": data.get("name") or f"VoterMail Engine v{latest_clean}",
+                "release_title": data.get("name") or f"{__app_name__} v{latest_clean}",
                 "release_notes": data.get("body", ""),
                 "download_url": download_url,
                 "html_url": data.get("html_url") or f"{__repository__}/releases/latest",
@@ -286,7 +287,7 @@ def stage_update_package(
     if not validate_update_url(download_url):
         return False, "URL pembaruan tidak valid atau tidak berasal dari domain resmi GitHub.", None, None
 
-    target_dir = Path(tempfile.gettempdir()) / f"VoterMail_Update_{target_version}"
+    target_dir = Path(tempfile.gettempdir()) / f"MailCraft_Update_{target_version}"
     if target_dir.exists():
         shutil.rmtree(target_dir, ignore_errors=True)
     target_dir.mkdir(parents=True, exist_ok=True)
@@ -296,7 +297,7 @@ def stage_update_package(
 
     req = urllib.request.Request(
         download_url,
-        headers={"User-Agent": "VoterMail-Engine"},
+        headers={"User-Agent": "MailCraft"},
     )
 
     h = hashlib.sha256()
@@ -340,24 +341,30 @@ def stage_update_package(
 
         safe_extract_zip(package_zip, staging_dir)
 
-        # Cari direktori sumber payload
+        # Cari direktori sumber payload (utamakan MailCraft.exe, fallback VoterMail_Engine.exe saat migrasi)
         source_dir = None
-        if (staging_dir / "VoterMail_Engine" / "VoterMail_Engine.exe").exists():
-            source_dir = staging_dir / "VoterMail_Engine"
-        elif (staging_dir / "VoterMail_Engine.exe").exists():
-            source_dir = staging_dir
-        else:
-            matches = list(staging_dir.rglob("VoterMail_Engine.exe"))
+        for exe_cand in ("MailCraft.exe", "VoterMail_Engine.exe"):
+            folder_cand = exe_cand.removesuffix(".exe")
+            if (staging_dir / folder_cand / exe_cand).exists():
+                source_dir = staging_dir / folder_cand
+                break
+            if (staging_dir / exe_cand).exists():
+                source_dir = staging_dir
+                break
+            matches = list(staging_dir.rglob(exe_cand))
             if matches:
                 source_dir = matches[0].parent
+                break
 
         if not source_dir:
-            return False, "File VoterMail_Engine.exe tidak ditemukan di dalam paket yang diunduh.", None, None
+            return False, "File MailCraft.exe tidak ditemukan di dalam paket yang diunduh.", None, None
 
         # Cadangkan ikon untuk notifikasi floating PowerShell
-        src_ico = BASE_DIR / "app" / "assets" / "votermail.ico"
-        if src_ico.exists():
-            shutil.copy2(src_ico, target_dir / "votermail.ico")
+        for ico_name in ("mailcraft.ico", "votermail.ico"):
+            src_ico = BASE_DIR / "app" / "assets" / ico_name
+            if src_ico.exists():
+                shutil.copy2(src_ico, target_dir / "mailcraft.ico")
+                break
 
         return True, "Paket pembaruan siap dipasang.", staging_dir, source_dir
 
@@ -373,8 +380,8 @@ def generate_patch_script(target_dir: str | Path) -> Path:
     """Menghasilkan skrip PowerShell mandiri apply_patch.ps1 dalam format ASCII murni dan CRLF."""
     t_dir = Path(target_dir)
     ps_lines = [
-        "# VoterMail Engine - Detached Patch Updater & Floating Toast Card",
-        "# Created by Danang Satria (https://github.com/Smurffahh/votermail-engine)",
+        "# MailCraft - Detached Patch Updater & Floating Toast Card",
+        "# Created by Danang Satria (https://github.com/Smurffahh/mailcraft)",
         "",
         "param(",
         '    [string]$JobFile = ""',
@@ -468,7 +475,7 @@ def generate_patch_script(target_dir: str | Path) -> Path:
         "$lblStatus.Size = New-Object System.Drawing.Size(342, 38)",
         '$lblStatus.Font = New-Object System.Drawing.Font("Segoe UI", 8.5)',
         "$lblStatus.ForeColor = $cTextSecondary",
-        '$lblStatus.Text = "Menutup VoterMail Engine..."',
+        '$lblStatus.Text = "Menutup MailCraft..."',
         "$form.Controls.Add($lblStatus)",
         "",
         "$progBar = New-Object System.Windows.Forms.ProgressBar",
@@ -559,7 +566,9 @@ def generate_patch_script(target_dir: str | Path) -> Path:
         "                    if (-not (Test-Path -LiteralPath $srcDir)) {",
         '                        throw "Folder staging tidak ditemukan: $srcDir"',
         "                    }",
-        '                    if (Test-Path -LiteralPath (Join-Path $srcDir "VoterMail_Engine")) {',
+        '                    if (Test-Path -LiteralPath (Join-Path $srcDir "MailCraft")) {',
+        '                        $srcDir = Join-Path $srcDir "MailCraft"',
+        '                    } elseif (Test-Path -LiteralPath (Join-Path $srcDir "VoterMail_Engine")) {',
         '                        $srcDir = Join-Path $srcDir "VoterMail_Engine"',
         "                    }",
         "                    $bDir = $job.backup_dir",
@@ -649,7 +658,7 @@ def generate_patch_script(target_dir: str | Path) -> Path:
         "            $accentBar.BackColor = $cAccentEmerald",
         "            $bullet = [char]0x2022",
         '            $lblTitle.Text = "Pembaruan Selesai $bullet v$($job.target_version)"',
-        '            $lblStatus.Text = "VoterMail Engine siap digunakan kembali. Semua file data pemilih Anda tetap aman."',
+        '            $lblStatus.Text = "MailCraft siap digunakan kembali. Semua berkas data dan template Anda tetap aman."',
         "            $progBar.Visible = $false",
         "            $btnPanel.Visible = $true",
         "            return",
@@ -696,9 +705,11 @@ def launch_detached_patcher(
 
     ico_str = str(icon_path) if icon_path and Path(icon_path).exists() else ""
     if not ico_str:
-        cand_ico = t_dir / "votermail.ico"
-        if cand_ico.exists():
-            ico_str = str(cand_ico)
+        for ico_name in ("mailcraft.ico", "votermail.ico"):
+            cand_ico = t_dir / ico_name
+            if cand_ico.exists():
+                ico_str = str(cand_ico)
+                break
 
     job_data = {
         "parent_pid": int(parent_pid),
@@ -790,7 +801,11 @@ def download_and_apply_update(
         return False, msg
 
     app_dir = Path(sys.executable).resolve().parent
-    exe_path = app_dir / "VoterMail_Engine.exe"
+    # Targetkan executable hasil rebranding MailCraft.exe agar migrasi v1.x ke v2.x langsung meluncurkan biner baru.
+    exe_path = app_dir / "MailCraft.exe"
+    icon_cand = staging_dir.parent / "mailcraft.ico"
+    if not icon_cand.exists():
+        icon_cand = staging_dir.parent / "votermail.ico"
     backup_dir = staging_dir.parent / "backup"
 
     launch_ok, launch_msg = launch_detached_patcher(
@@ -801,7 +816,7 @@ def download_and_apply_update(
         backup_dir=backup_dir,
         update_mode=update_mode,
         target_version=t_ver,
-        icon_path=staging_dir.parent / "votermail.ico",
+        icon_path=icon_cand,
         theme_mode="dark",
         is_git=False,
     )

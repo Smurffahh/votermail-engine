@@ -1,5 +1,5 @@
-# VoterMail Engine — High-Volume Word & Excel DPT Mail-Merge Automation
-# Created by Danang Satria (https://github.com/Smurffahh/votermail-engine)
+# MailCraft — Dual-Mode Mass Mail & Invitation Label Automation
+# Created by Danang Satria (https://github.com/Smurffahh/mailcraft)
 
 __author__ = "Danang Satria"
 
@@ -27,7 +27,7 @@ from app.config.settings import (
     WORD_COM_RECYCLE_SHEETS,
     get_optimal_batch_size,
 )
-from app.config.version import __version__, __author__, __repository__
+from app.config.version import __app_name__, __version__, __author__, __repository__
 from app.core.excel_scanner import VoterData, build_voter_address
 from app.core.security import (
     check_file_accessible_for_writing,
@@ -603,9 +603,9 @@ def apply_pdf_metadata(pdf_path: str, kadus_name: str = "") -> None:
         title_str = f"Surat Pemberitahuan Pemilih - {kadus_name}" if kadus_name else "Surat Pemberitahuan Pemilih"
         metadata = {
             "/Title": title_str,
-            "/Author": f"{__author__} (VoterMail Engine)",
-            "/Creator": f"VoterMail Engine v{__version__} — Created by {__author__}",
-            "/Producer": f"VoterMail Engine ({__repository__})",
+            "/Author": f"{__author__} ({__app_name__})",
+            "/Creator": f"{__app_name__} v{__version__} — Created by {__author__}",
+            "/Producer": f"{__app_name__} ({__repository__})",
         }
         writer.add_metadata(metadata)
 
@@ -641,9 +641,9 @@ def merge_pdf_batches(
         writer.add_metadata(
             {
                 "/Title": title_str,
-                "/Author": f"{__author__} (VoterMail Engine)",
-                "/Creator": f"VoterMail Engine v{__version__} — Created by {__author__}",
-                "/Producer": f"VoterMail Engine ({__repository__})",
+                "/Author": f"{__author__} ({__app_name__})",
+                "/Creator": f"{__app_name__} v{__version__} — Created by {__author__}",
+                "/Producer": f"{__app_name__} ({__repository__})",
             }
         )
 

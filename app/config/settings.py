@@ -1,5 +1,5 @@
-# VoterMail Engine — High-Volume Word & Excel DPT Mail-Merge Automation
-# Created by Danang Satria (https://github.com/Smurffahh/votermail-engine)
+# MailCraft — Dual-Mode Mass Mail & Invitation Label Automation
+# Created by Danang Satria (https://github.com/Smurffahh/mailcraft)
 
 __author__ = "Danang Satria"
 
@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 if getattr(sys, "frozen", False):
     BASE_DIR = Path(sys.executable).resolve().parent
     BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", BASE_DIR))
-    if not (BUNDLE_DIR / "app" / "assets" / "votermail.ico").exists() and (BASE_DIR / "app" / "assets" / "votermail.ico").exists():
+    if not (BUNDLE_DIR / "app" / "assets").exists() and (BASE_DIR / "app" / "assets").exists():
         BUNDLE_DIR = BASE_DIR
 else:
     BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -23,8 +23,8 @@ else:
 
 ASSETS_DIR = BUNDLE_DIR / "app" / "assets"
 FONTS_DIR = ASSETS_DIR / "fonts"
-APP_ICON_ICO = ASSETS_DIR / "votermail.ico"
-APP_ICON_PNG = ASSETS_DIR / "votermail.png"
+APP_ICON_ICO = ASSETS_DIR / "mailcraft.ico" if (ASSETS_DIR / "mailcraft.ico").exists() else ASSETS_DIR / "votermail.ico"
+APP_ICON_PNG = ASSETS_DIR / "mailcraft.png" if (ASSETS_DIR / "mailcraft.png").exists() else ASSETS_DIR / "votermail.png"
 
 DATA_DIR = BASE_DIR / "data"
 TEMPLATES_DIR = DATA_DIR / "templates"
@@ -70,6 +70,92 @@ FILTER_MODE_OPTIONS = [
 ]
 DEFAULT_FILTER_MODE = FILTER_MODE_ALL
 
+APP_MODE_MAILING = "Surat Massal"
+APP_MODE_LABEL = "Label Undangan"
+APP_MODE_OPTIONS = [APP_MODE_MAILING, APP_MODE_LABEL]
+
+LABEL_ORIENTATION_LANDSCAPE = "landscape"
+LABEL_ORIENTATION_PORTRAIT = "portrait"
+LABEL_ORIENTATION_OPTIONS = [LABEL_ORIENTATION_LANDSCAPE, LABEL_ORIENTATION_PORTRAIT]
+LABEL_FONT_OPTIONS = ["Inter", "Times New Roman", "Georgia", "Arial"]
+
+LABEL_FILTER_ALL = "Semua Tamu"
+LABEL_FILTER_NUMBER = "Rentang Nomor Urut"
+LABEL_FILTER_NAME = "Cari Nama Tamu"
+LABEL_FILTER_OPTIONS = [LABEL_FILTER_ALL, LABEL_FILTER_NUMBER, LABEL_FILTER_NAME]
+
+DEFAULT_LABEL_PRESET = "103"
+LABEL_PRESETS: dict[str, dict[str, Any]] = {
+    "103": {
+        "code": "103",
+        "name": "Stiker Undangan No. 103 (32 × 64 mm • 12 Label)",
+        # Sisi pendek: 1.5 + 4*32 + 3*2 + 1.5 = 137.0 mm; sisi panjang: 4.5 + 3*64 + 2*2 + 4.5 = 205.0 mm
+        "sheet_short_mm": 137.0,
+        "sheet_long_mm": 205.0,
+        "label_short_mm": 32.0,
+        "label_long_mm": 64.0,
+        "margin_short_mm": 1.5,
+        "margin_long_mm": 4.5,
+        "gap_mm": 2.0,
+        "count_short": 4,
+        "count_long": 3,
+        "labels_per_sheet": 12,
+        "inner_pad_x_mm": 3.5,
+        "inner_pad_y_mm": 2.5,
+    }
+}
+
+
+def get_label_geometry(
+    preset_code: str = DEFAULT_LABEL_PRESET,
+    orientation: str = LABEL_ORIENTATION_LANDSCAPE,
+) -> dict[str, Any]:
+    preset = LABEL_PRESETS.get(preset_code, LABEL_PRESETS[DEFAULT_LABEL_PRESET])
+    is_portrait = str(orientation).strip().lower() == LABEL_ORIENTATION_PORTRAIT
+
+    if is_portrait:
+        return {
+            "preset_code": preset["code"],
+            "orientation": LABEL_ORIENTATION_PORTRAIT,
+            "page_width_mm": preset["sheet_short_mm"],
+            "page_height_mm": preset["sheet_long_mm"],
+            "cols": preset["count_short"],
+            "rows": preset["count_long"],
+            "cell_w_mm": preset["label_short_mm"],
+            "cell_h_mm": preset["label_long_mm"],
+            "margin_left_mm": preset["margin_short_mm"],
+            "margin_top_mm": preset["margin_long_mm"],
+            "gap_x_mm": preset["gap_mm"],
+            "gap_y_mm": preset["gap_mm"],
+            "logical_w_mm": preset["label_long_mm"],
+            "logical_h_mm": preset["label_short_mm"],
+            "inner_pad_x_mm": preset["inner_pad_x_mm"],
+            "inner_pad_y_mm": preset["inner_pad_y_mm"],
+            "labels_per_sheet": preset["labels_per_sheet"],
+            "rotated": True,
+        }
+
+    return {
+        "preset_code": preset["code"],
+        "orientation": LABEL_ORIENTATION_LANDSCAPE,
+        "page_width_mm": preset["sheet_long_mm"],
+        "page_height_mm": preset["sheet_short_mm"],
+        "cols": preset["count_long"],
+        "rows": preset["count_short"],
+        "cell_w_mm": preset["label_long_mm"],
+        "cell_h_mm": preset["label_short_mm"],
+        "margin_left_mm": preset["margin_long_mm"],
+        "margin_top_mm": preset["margin_short_mm"],
+        "gap_x_mm": preset["gap_mm"],
+        "gap_y_mm": preset["gap_mm"],
+        "logical_w_mm": preset["label_long_mm"],
+        "logical_h_mm": preset["label_short_mm"],
+        "inner_pad_x_mm": preset["inner_pad_x_mm"],
+        "inner_pad_y_mm": preset["inner_pad_y_mm"],
+        "labels_per_sheet": preset["labels_per_sheet"],
+        "rotated": False,
+    }
+
 # Daur ulang Word COM tiap 400 lembar menjaga RAM datar di laptop Celeron 4 GB.
 DEFAULT_PDF_BATCH_SHEETS = 50
 MIN_PDF_BATCH_SHEETS = 25
@@ -94,6 +180,13 @@ def get_default_excel_path() -> str:
         return str(sample_excel.resolve())
     return ""
 
+def get_default_label_excel_path() -> str:
+    sample_label = TEMPLATES_DIR / "SAMPLE_TAMU_UNDANGAN.xlsx"
+    if sample_label.exists():
+        return str(sample_label.resolve())
+    return ""
+
+
 def format_int_id(value: int | float | str | None) -> str:
     if value is None:
         return "0"
@@ -110,6 +203,18 @@ class AppConfig(BaseModel):
     address_mode: str = DEFAULT_ADDRESS_FORMAT
     enable_pdf_verification: bool = True
     theme_mode: str = "Dark"
+    app_mode: str = APP_MODE_MAILING
+    label_excel_path: str = Field(default_factory=get_default_label_excel_path)
+    label_preset: str = DEFAULT_LABEL_PRESET
+    label_orientation: str = LABEL_ORIENTATION_LANDSCAPE
+    label_font: str = "Inter"
+    label_show_di: bool = True
+    label_empty_place: str = "Tempat"
+    label_uppercase: bool = False
+    label_show_yth: bool = False
+    label_start_slot: int = 1
+    label_offset_x_mm: float = 0.0
+    label_offset_y_mm: float = 0.0
 
 def _is_safe_local_path(path_str: str) -> bool:
     if not path_str or not isinstance(path_str, str):
@@ -150,6 +255,30 @@ def load_app_config() -> AppConfig:
             addr = data.get("address_mode", "")
             if addr not in ADDRESS_FORMAT_OPTIONS:
                 data["address_mode"] = DEFAULT_ADDRESS_FORMAT
+
+            lbl_xl = data.get("label_excel_path", "")
+            if not _is_safe_local_path(lbl_xl):
+                data["label_excel_path"] = get_default_label_excel_path()
+
+            if data.get("app_mode") not in APP_MODE_OPTIONS:
+                data["app_mode"] = APP_MODE_MAILING
+            if data.get("label_preset") not in LABEL_PRESETS:
+                data["label_preset"] = DEFAULT_LABEL_PRESET
+            if data.get("label_orientation") not in LABEL_ORIENTATION_OPTIONS:
+                data["label_orientation"] = LABEL_ORIENTATION_LANDSCAPE
+            if data.get("label_font") not in LABEL_FONT_OPTIONS:
+                data["label_font"] = "Inter"
+            try:
+                slot = int(data.get("label_start_slot", 1))
+                data["label_start_slot"] = max(1, min(12, slot))
+            except Exception:
+                data["label_start_slot"] = 1
+            for off_k in ("label_offset_x_mm", "label_offset_y_mm"):
+                try:
+                    val = float(data.get(off_k, 0.0))
+                    data[off_k] = max(-10.0, min(10.0, val))
+                except Exception:
+                    data[off_k] = 0.0
 
             return AppConfig(**data)
         except Exception:

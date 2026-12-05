@@ -1,5 +1,5 @@
-# VoterMail Engine — High-Volume Word & Excel DPT Mail-Merge Automation
-# Created by Danang Satria (https://github.com/Smurffahh/votermail-engine)
+# MailCraft — Dual-Mode Mass Mail & Invitation Label Automation
+# Created by Danang Satria (https://github.com/Smurffahh/mailcraft)
 
 __author__ = "Danang Satria"
 
@@ -396,12 +396,18 @@ def generate_sample_word_dummy(output_path: str) -> str:
 create_dpt_karangjengkol_sample = generate_sample_dpt_excel
 
 if __name__ == "__main__":
+    from app.core.label_scanner import generate_sample_label_excel
+
     base_templates = Path(__file__).resolve().parent.parent / "data" / "templates"
     excel_out = base_templates / "SAMPLE_DPT_DUMMY.xlsx"
     word_out = base_templates / "SAMPLE_SURAT_DUMMY.docx"
+    label_out = base_templates / "SAMPLE_TAMU_UNDANGAN.xlsx"
 
     generate_sample_dpt_excel(str(excel_out))
     print(f"Generated sample Excel: {excel_out}")
 
     generate_sample_word_dummy(str(word_out))
     print(f"Generated sample Word: {word_out}")
+
+    generate_sample_label_excel(str(label_out))
+    print(f"Generated sample Label Excel: {label_out}")

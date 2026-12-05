@@ -1,5 +1,5 @@
-# VoterMail Engine — High-Volume Word & Excel DPT Mail-Merge Automation
-# Created by Danang Satria (https://github.com/Smurffahh/votermail-engine)
+# MailCraft — Dual-Mode Mass Mail & Invitation Label Automation
+# Created by Danang Satria (https://github.com/Smurffahh/mailcraft)
 
 __author__ = "Danang Satria"
 
@@ -504,10 +504,11 @@ class TestMailMergeApp(unittest.TestCase):
             get_current_version,
             validate_version_registry,
         )
-        self.assertEqual(__app_name__, "VoterMail Engine")
+        self.assertEqual(__app_name__, "MailCraft")
         self.assertEqual(__author__, "Danang Satria")
         self.assertEqual(__github_user__, "Smurffahh")
-        self.assertTrue(__repository__.startswith("https://github.com/Smurffahh"))
+        self.assertEqual(__repository__, "https://github.com/Smurffahh/mailcraft")
+        self.assertEqual(__version__, "2.0.0")
         self.assertEqual(__version__, get_current_version())
         self.assertEqual(FEATURE_REGISTRY[-1]["version"], __version__)
         self.assertGreaterEqual(len(FEATURE_REGISTRY), 10)
@@ -1082,17 +1083,17 @@ class TestMailMergeApp(unittest.TestCase):
 
         # Valid HTTPS official URLs
         self.assertTrue(
-            validate_update_url("https://github.com/Smurffahh/votermail-engine/releases/download/v1.10.0/VoterMail_Engine_v1.10.0_Windows_x64_Portable.zip")
+            validate_update_url("https://github.com/Smurffahh/mailcraft/releases/download/v2.0.0/MailCraft_v2.0.0_Windows_x64_Portable.zip")
         )
         self.assertTrue(
-            validate_update_url("https://objects.githubusercontent.com/github-production-release-asset-2e65be/12345/VoterMail_Engine.zip")
+            validate_update_url("https://objects.githubusercontent.com/github-production-release-asset-2e65be/12345/MailCraft.zip")
         )
         self.assertTrue(
-            validate_update_url("https://api.github.com/repos/Smurffahh/votermail-engine/releases/latest")
+            validate_update_url("https://api.github.com/repos/Smurffahh/mailcraft/releases/latest")
         )
 
         # Invalid or untrusted URLs
-        self.assertFalse(validate_update_url("http://github.com/Smurffahh/votermail-engine/releases/latest"))
+        self.assertFalse(validate_update_url("http://github.com/Smurffahh/mailcraft/releases/latest"))
         self.assertFalse(validate_update_url("https://evil.com/malicious.zip"))
         self.assertFalse(validate_update_url("https://github.com/attacker/malicious-repo/releases/latest"))
         self.assertFalse(validate_update_url(""))
@@ -1134,15 +1135,15 @@ class TestMailMergeApp(unittest.TestCase):
 
         # Scenario 1: New version available
         mock_payload = {
-            "tag_name": "v2.0.0",
-            "name": "VoterMail Engine v2.0.0",
+            "tag_name": "v2.1.0",
+            "name": "MailCraft v2.1.0",
             "body": "- Fitur baru besar",
-            "html_url": "https://github.com/Smurffahh/votermail-engine/releases/tag/v2.0.0",
-            "published_at": "2026-11-20T10:00:00Z",
+            "html_url": "https://github.com/Smurffahh/mailcraft/releases/tag/v2.1.0",
+            "published_at": "2026-12-05T10:00:00Z",
             "assets": [
                 {
-                    "name": "VoterMail_Engine_v2.0.0_Windows_x64_Portable.zip",
-                    "browser_download_url": "https://github.com/Smurffahh/votermail-engine/releases/download/v2.0.0/VoterMail_Engine_v2.0.0_Windows_x64_Portable.zip",
+                    "name": "MailCraft_v2.1.0_Windows_x64_Portable.zip",
+                    "browser_download_url": "https://github.com/Smurffahh/mailcraft/releases/download/v2.1.0/MailCraft_v2.1.0_Windows_x64_Portable.zip",
                 }
             ],
         }
@@ -1153,19 +1154,19 @@ class TestMailMergeApp(unittest.TestCase):
         mock_resp.__enter__.return_value = mock_resp
 
         with patch("urllib.request.urlopen", return_value=mock_resp):
-            res = check_for_updates(current_version="1.10.0")
+            res = check_for_updates(current_version="2.0.0")
             self.assertTrue(res["update_available"])
-            self.assertEqual(res["latest_version"], "2.0.0")
+            self.assertEqual(res["latest_version"], "2.1.0")
             self.assertEqual(
                 res["download_url"],
-                "https://github.com/Smurffahh/votermail-engine/releases/download/v2.0.0/VoterMail_Engine_v2.0.0_Windows_x64_Portable.zip",
+                "https://github.com/Smurffahh/mailcraft/releases/download/v2.1.0/MailCraft_v2.1.0_Windows_x64_Portable.zip",
             )
             self.assertIsNone(res["error"])
 
         # Scenario 2: Already latest version
         mock_payload_same = {
-            "tag_name": "v1.10.0",
-            "name": "VoterMail Engine v1.10.0",
+            "tag_name": "v2.0.0",
+            "name": "MailCraft v2.0.0",
             "body": "Versi stabil saat ini",
             "assets": [],
         }
@@ -1175,13 +1176,13 @@ class TestMailMergeApp(unittest.TestCase):
         mock_resp_same.__enter__.return_value = mock_resp_same
 
         with patch("urllib.request.urlopen", return_value=mock_resp_same):
-            res_same = check_for_updates(current_version="1.10.0")
+            res_same = check_for_updates(current_version="2.0.0")
             self.assertFalse(res_same["update_available"])
 
         # Scenario 3: Offline / Network timeout
         import urllib.error
         with patch("urllib.request.urlopen", side_effect=urllib.error.URLError("Connection timed out")):
-            res_err = check_for_updates(current_version="1.10.0")
+            res_err = check_for_updates(current_version="2.0.0")
             self.assertFalse(res_err["update_available"])
             self.assertIsNotNone(res_err["error"])
 
@@ -1524,7 +1525,7 @@ class TestMailMergeApp(unittest.TestCase):
             root.destroy()
 
     def test_37_batch_files_crlf_and_ascii_clean(self) -> None:
-        batch_files = ["Jalankan_VoterMail.bat", "Build_EXE_Lokal.bat"]
+        batch_files = ["Jalankan_MailCraft.bat", "Jalankan_VoterMail.bat", "Build_EXE_Lokal.bat"]
         for bname in batch_files:
             bpath = PROJECT_ROOT / bname
             self.assertTrue(bpath.exists(), f"Batch launcher missing: {bname}")
@@ -1586,7 +1587,7 @@ class TestMailMergeApp(unittest.TestCase):
 
         self.assertEqual(__version__, get_current_version())
         self.assertEqual(FEATURE_REGISTRY[-1]["version"], __version__)
-        self.assertGreaterEqual(parse_version_tuple(__version__), (1, 13, 0))
+        self.assertGreaterEqual(parse_version_tuple(__version__), (2, 0, 0))
         self.assertEqual(__author__, "Danang Satria")
 
         # Verify modals and helpers exist in modals.py and re-exported in components.py
@@ -1662,66 +1663,34 @@ class TestMailMergeApp(unittest.TestCase):
             validate_version_registry(FEATURE_REGISTRY, current_version="9.9.9")
         self.assertIn("tidak cocok", str(ctx_mismatch.exception))
 
-        # 6. Auto-Updater compatibility: Old versions (1.9.4, 1.10.0, 1.10.4, 1.11.0, 1.11.1, 1.11.2, 1.12.0) detect 1.12.1
-        mock_payload_1_12_1 = {
-            "tag_name": "v1.12.1",
-            "name": "VoterMail Engine v1.12.1",
-            "body": "Rilis Resmi v1.12.1",
+        # 6. Auto-Updater compatibility: Old versions detect v2.0.0
+        mock_payload_200 = {
+            "tag_name": "v2.0.0",
+            "name": "MailCraft v2.0.0",
+            "body": "Rilis Resmi v2.0.0",
             "assets": [
                 {
-                    "name": "VoterMail_Engine_v1.12.1_Windows_x64_Portable.zip",
-                    "browser_download_url": "https://github.com/Smurffahh/votermail-engine/releases/download/v1.12.1/VoterMail_Engine_v1.12.1_Windows_x64_Portable.zip",
+                    "name": "MailCraft_v2.0.0_Windows_x64_Portable.zip",
+                    "browser_download_url": "https://github.com/Smurffahh/mailcraft/releases/download/v2.0.0/MailCraft_v2.0.0_Windows_x64_Portable.zip",
                 }
             ],
-            "html_url": "https://github.com/Smurffahh/votermail-engine/releases/tag/v1.12.1",
+            "html_url": "https://github.com/Smurffahh/mailcraft/releases/tag/v2.0.0",
         }
         mock_resp = MagicMock()
         mock_resp.status = 200
-        mock_resp.read.return_value = json.dumps(mock_payload_1_12_1).encode("utf-8")
+        mock_resp.read.return_value = json.dumps(mock_payload_200).encode("utf-8")
         mock_resp.__enter__.return_value = mock_resp
 
         with patch("urllib.request.urlopen", return_value=mock_resp):
-            # User from v1.9.4
-            res_194 = check_for_updates(current_version="1.9.4")
-            self.assertTrue(res_194["update_available"])
-            self.assertEqual(res_194["latest_version"], "1.12.1")
+            for old_ver in ("1.9.4", "1.10.0", "1.10.4", "1.11.0", "1.11.1", "1.11.2", "1.12.0", "1.12.1", "1.13.0"):
+                res_old = check_for_updates(current_version=old_ver)
+                self.assertTrue(res_old["update_available"], f"v{old_ver} should detect v2.0.0")
+                self.assertEqual(res_old["latest_version"], "2.0.0")
 
-            # User from v1.10.0
-            res_1100 = check_for_updates(current_version="1.10.0")
-            self.assertTrue(res_1100["update_available"])
-            self.assertEqual(res_1100["latest_version"], "1.12.1")
+            res_200 = check_for_updates(current_version="2.0.0")
+            self.assertFalse(res_200["update_available"])
 
-            # User from v1.10.4
-            res_1104 = check_for_updates(current_version="1.10.4")
-            self.assertTrue(res_1104["update_available"])
-            self.assertEqual(res_1104["latest_version"], "1.12.1")
-
-            # User from v1.11.0
-            res_1110 = check_for_updates(current_version="1.11.0")
-            self.assertTrue(res_1110["update_available"])
-            self.assertEqual(res_1110["latest_version"], "1.12.1")
-
-            # User from v1.11.1
-            res_1111 = check_for_updates(current_version="1.11.1")
-            self.assertTrue(res_1111["update_available"])
-            self.assertEqual(res_1111["latest_version"], "1.12.1")
-
-            # User from v1.11.2
-            res_1112 = check_for_updates(current_version="1.11.2")
-            self.assertTrue(res_1112["update_available"])
-            self.assertEqual(res_1112["latest_version"], "1.12.1")
-
-            # User from v1.12.0
-            res_1120 = check_for_updates(current_version="1.12.0")
-            self.assertTrue(res_1120["update_available"])
-            self.assertEqual(res_1120["latest_version"], "1.12.1")
-
-            # User already on v1.12.1
-            res_1121 = check_for_updates(current_version="1.12.1")
-            self.assertFalse(res_1121["update_available"])
-
-            # User on future build v1.13.0
-            res_future = check_for_updates(current_version="1.13.0")
+            res_future = check_for_updates(current_version="2.1.0")
             self.assertFalse(res_future["update_available"])
 
     def test_40_ooxml_shape_sanitization_and_no_ghost_text(self) -> None:
@@ -1917,16 +1886,16 @@ class TestMailMergeApp(unittest.TestCase):
 
         # 3. Check for updates: Patch vs Full resolution via update_manifest.json
         manifest_data = {
-            "version": "1.12.0",
+            "version": "2.0.0",
             "deps_hash": h1,
             "assets": {
                 "full_zip": {
-                    "name": "VoterMail_Engine_v1.12.0_Windows_x64_Portable.zip",
+                    "name": "MailCraft_v2.0.0_Windows_x64_Portable.zip",
                     "size": 33_000_000,
                     "sha256": "aaaa1111",
                 },
                 "patch_zip": {
-                    "name": "VoterMail_Engine_v1.12.0_Windows_x64_Patch.zip",
+                    "name": "MailCraft_v2.0.0_Patch.zip",
                     "size": 4_390_000,
                     "sha256": "bbbb2222",
                 },
@@ -1934,26 +1903,26 @@ class TestMailMergeApp(unittest.TestCase):
         }
 
         mock_release = {
-            "tag_name": "v1.12.0",
-            "name": "VoterMail Engine v1.12.0",
-            "body": "Notes v1.12.0",
+            "tag_name": "v2.0.0",
+            "name": "MailCraft v2.0.0",
+            "body": "Notes v2.0.0",
             "assets": [
                 {
                     "name": "update_manifest.json",
-                    "browser_download_url": "https://github.com/Smurffahh/votermail-engine/releases/download/v1.12.0/update_manifest.json",
+                    "browser_download_url": "https://github.com/Smurffahh/mailcraft/releases/download/v2.0.0/update_manifest.json",
                 },
                 {
-                    "name": "VoterMail_Engine_v1.12.0_Windows_x64_Portable.zip",
-                    "browser_download_url": "https://github.com/Smurffahh/votermail-engine/releases/download/v1.12.0/VoterMail_Engine_v1.12.0_Windows_x64_Portable.zip",
+                    "name": "MailCraft_v2.0.0_Windows_x64_Portable.zip",
+                    "browser_download_url": "https://github.com/Smurffahh/mailcraft/releases/download/v2.0.0/MailCraft_v2.0.0_Windows_x64_Portable.zip",
                     "size": 33_000_000,
                 },
                 {
-                    "name": "VoterMail_Engine_v1.12.0_Windows_x64_Patch.zip",
-                    "browser_download_url": "https://github.com/Smurffahh/votermail-engine/releases/download/v1.12.0/VoterMail_Engine_v1.12.0_Windows_x64_Patch.zip",
+                    "name": "MailCraft_v2.0.0_Patch.zip",
+                    "browser_download_url": "https://github.com/Smurffahh/mailcraft/releases/download/v2.0.0/MailCraft_v2.0.0_Patch.zip",
                     "size": 4_390_000,
                 },
             ],
-            "html_url": "https://github.com/Smurffahh/votermail-engine/releases/tag/v1.12.0",
+            "html_url": "https://github.com/Smurffahh/mailcraft/releases/tag/v2.0.0",
         }
 
         def mock_urlopen_router(req, *args, **kwargs):
@@ -1970,7 +1939,7 @@ class TestMailMergeApp(unittest.TestCase):
         # Case A: Dependencies match -> Resolves PATCH mode
         with patch("urllib.request.urlopen", side_effect=mock_urlopen_router), \
              patch("app.core.updater.get_local_build_meta", return_value={"deps_hash": h1}):
-            info_patch = check_for_updates(current_version="1.11.2")
+            info_patch = check_for_updates(current_version="1.13.0")
             self.assertTrue(info_patch["update_available"])
             self.assertEqual(info_patch["update_mode"], "PATCH")
             self.assertIn("Patch.zip", info_patch["download_url"])
@@ -1980,7 +1949,7 @@ class TestMailMergeApp(unittest.TestCase):
         # Case B: Dependencies changed -> Resolves FULL mode
         with patch("urllib.request.urlopen", side_effect=mock_urlopen_router), \
              patch("app.core.updater.get_local_build_meta", return_value={"deps_hash": "different_hash"}):
-            info_full = check_for_updates(current_version="1.11.2")
+            info_full = check_for_updates(current_version="1.13.0")
             self.assertTrue(info_full["update_available"])
             self.assertEqual(info_full["update_mode"], "FULL")
             self.assertIn("Portable.zip", info_full["download_url"])
@@ -1991,8 +1960,8 @@ class TestMailMergeApp(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             pkg_zip_path = Path(td) / "test_pkg.zip"
             with zipfile.ZipFile(pkg_zip_path, "w") as z:
-                z.writestr("VoterMail_Engine.exe", b"MZ_MOCK_EXE")
-                z.writestr("app/assets/build_meta.json", b'{"version": "1.12.0"}')
+                z.writestr("MailCraft.exe", b"MZ_MOCK_EXE")
+                z.writestr("app/assets/build_meta.json", b'{"version": "2.0.0"}')
 
             pkg_bytes = pkg_zip_path.read_bytes()
             real_sha = hashlib.sha256(pkg_bytes).hexdigest()
@@ -2008,8 +1977,8 @@ class TestMailMergeApp(unittest.TestCase):
             # Subcase: Corrupted bytes -> Fails integrity
             with patch("urllib.request.urlopen", side_effect=mock_dl_resp):
                 ok_corrupt, msg_corrupt, _, _ = stage_update_package(
-                    download_url="https://github.com/Smurffahh/votermail-engine/releases/download/v1.12.0/test_pkg.zip",
-                    target_version="1.12.0_test_bad",
+                    download_url="https://github.com/Smurffahh/mailcraft/releases/download/v2.0.0/test_pkg.zip",
+                    target_version="2.0.0_test_bad",
                     expected_sha256="wrong_checksum_000000000000000000000000000000000000000000000000000000",
                     update_mode="PATCH",
                 )
@@ -2020,14 +1989,14 @@ class TestMailMergeApp(unittest.TestCase):
             # Subcase: Valid SHA-256 -> Success
             with patch("urllib.request.urlopen", side_effect=mock_dl_resp):
                 ok_valid, msg_valid, s_dir, src_dir = stage_update_package(
-                    download_url="https://github.com/Smurffahh/votermail-engine/releases/download/v1.12.0/test_pkg.zip",
-                    target_version="1.12.0_test_good",
+                    download_url="https://github.com/Smurffahh/mailcraft/releases/download/v2.0.0/test_pkg.zip",
+                    target_version="2.0.0_test_good",
                     expected_sha256=real_sha,
                     update_mode="PATCH",
                 )
                 self.assertTrue(ok_valid, f"Staging failed: {msg_valid}")
                 self.assertIsNotNone(s_dir)
-                self.assertTrue((src_dir / "VoterMail_Engine.exe").exists())
+                self.assertTrue((src_dir / "MailCraft.exe").exists())
 
         # 5. PowerShell script generation: pure ASCII, CRLF, and AST parse validity
         with tempfile.TemporaryDirectory() as td:
@@ -2095,9 +2064,9 @@ class TestMailMergeApp(unittest.TestCase):
             res_ps = subprocess.run(ps_cmd, capture_output=True, text=True)
             self.assertEqual(res_ps.returncode, 0, f"PowerShell AST syntax error: {res_ps.stderr}")
 
-            # 7. Simulation of bracketed path on flash drive (e.g. F:\Pilkades [2026]\VoterMail_Engine)
-            bracket_app_dir = r"F:\Pilkades [2026]\VoterMail_Engine"
-            bracket_exe = r"F:\Pilkades [2026]\VoterMail_Engine\VoterMail_Engine.exe"
+            # 7. Simulation of bracketed path on flash drive (e.g. F:\Undangan [2026]\MailCraft)
+            bracket_app_dir = r"F:\Undangan [2026]\MailCraft"
+            bracket_exe = r"F:\Undangan [2026]\MailCraft\MailCraft.exe"
             staging_d = Path(td) / "staging"
             staging_d.mkdir(parents=True, exist_ok=True)
             backup_d = Path(td) / "backup"
@@ -2501,6 +2470,216 @@ class TestMailMergeApp(unittest.TestCase):
             self.assertEqual(exported_batches, 1)
             self.assertFalse(out_cancelled.exists())
             self.assertEqual(after_temps - before_temps, set())
+
+    def test_48_label_103_geometry_and_precision_pdf(self) -> None:
+        import tempfile
+        from app.config.settings import get_label_geometry
+        from app.config.version import __app_name__, __author__, __version__
+        from app.core.label_generator import compute_slot_rect_mm, generate_labels_pdf
+        from app.core.label_scanner import LabelGuest
+
+        geom_l = get_label_geometry("103", "landscape")
+        self.assertEqual(geom_l["page_width_mm"], 205.0)
+        self.assertEqual(geom_l["page_height_mm"], 137.0)
+        self.assertEqual((geom_l["cols"], geom_l["rows"]), (3, 4))
+        self.assertFalse(geom_l["rotated"])
+
+        geom_p = get_label_geometry("103", "portrait")
+        self.assertEqual(geom_p["page_width_mm"], 137.0)
+        self.assertEqual(geom_p["page_height_mm"], 205.0)
+        self.assertEqual((geom_p["cols"], geom_p["rows"]), (4, 3))
+        self.assertTrue(geom_p["rotated"])
+
+        # Slot 0 landscape starts at x=4.5 mm, y_top=1.5 mm -> y_bottom = 137 - 1.5 - 32 = 103.5 mm
+        x0, y0, w0, h0 = compute_slot_rect_mm(0, geom_l)
+        self.assertAlmostEqual(x0, 4.5, places=3)
+        self.assertAlmostEqual(y0, 103.5, places=3)
+        self.assertEqual((w0, h0), (64.0, 32.0))
+
+        guests = [
+            LabelGuest(nomor="1", nama="Bpk. Hendra Wijaya", tempat="Purwokerto Barat"),
+            LabelGuest(nomor="2", nama="Prof. Dr. Hj. Kartika Sari Dewi Kusumawardhani, S.H., M.Kn.", tempat=""),
+        ]
+
+        with tempfile.TemporaryDirectory() as td:
+            pdf_l = Path(td) / "label_landscape.pdf"
+            pdf_p = Path(td) / "label_portrait.pdf"
+
+            ok_l, pages_l, msg_l = generate_labels_pdf(
+                guests=guests,
+                output_pdf_path=pdf_l,
+                group_name="Keluarga",
+                orientation="landscape",
+            )
+            self.assertTrue(ok_l, msg_l)
+            self.assertEqual(pages_l, 1)
+
+            ok_p, pages_p, msg_p = generate_labels_pdf(
+                guests=guests,
+                output_pdf_path=pdf_p,
+                group_name="Keluarga",
+                orientation="portrait",
+            )
+            self.assertTrue(ok_p, msg_p)
+            self.assertEqual(pages_p, 1)
+
+            r_l = PdfReader(str(pdf_l))
+            w_l_pt = float(r_l.pages[0].mediabox.width)
+            h_l_pt = float(r_l.pages[0].mediabox.height)
+            self.assertAlmostEqual(w_l_pt, 205.0 * 72.0 / 25.4, delta=0.5)
+            self.assertAlmostEqual(h_l_pt, 137.0 * 72.0 / 25.4, delta=0.5)
+
+            r_p = PdfReader(str(pdf_p))
+            w_p_pt = float(r_p.pages[0].mediabox.width)
+            h_p_pt = float(r_p.pages[0].mediabox.height)
+            self.assertAlmostEqual(w_p_pt, 137.0 * 72.0 / 25.4, delta=0.5)
+            self.assertAlmostEqual(h_p_pt, 205.0 * 72.0 / 25.4, delta=0.5)
+
+            self.assertIn(__author__, r_l.metadata.author)
+            self.assertEqual(r_l.metadata.creator, f"{__app_name__} v{__version__}")
+            self.assertIn("Label Undangan - Keluarga", r_l.metadata.title)
+
+    def test_49_label_scanner_multisheet_headerless_and_text_content(self) -> None:
+        import tempfile
+        import openpyxl
+        from app.core.label_generator import generate_labels_pdf
+        from app.core.label_scanner import (
+            generate_sample_label_excel,
+            sanitize_label_text,
+            scan_label_excel,
+        )
+
+        # 1. Text sanitization checks
+        self.assertEqual(sanitize_label_text("=CMD('calc')"), "CMD('calc')")
+        self.assertEqual(sanitize_label_text("#REF!"), "")
+        self.assertEqual(sanitize_label_text("-"), "")
+        self.assertEqual(sanitize_label_text("  Budi   Santoso \x00 "), "Budi Santoso")
+
+        with tempfile.TemporaryDirectory() as td:
+            # 2. Sample workbook (2 sheets, 24 guests)
+            sample_xl = Path(td) / "sample_tamu.xlsx"
+            generate_sample_label_excel(sample_xl)
+            res_sample = scan_label_excel(str(sample_xl))
+            self.assertTrue(res_sample.is_valid)
+            self.assertEqual(res_sample.total_sheets, 2)
+            self.assertEqual(res_sample.total_guests, 24)
+            self.assertEqual(res_sample.total_sheets_103, 2)
+
+            # 3. Headerless 2-column & PII column blocking test
+            custom_xl = Path(td) / "custom_tamu.xlsx"
+            wb = openpyxl.Workbook()
+            ws1 = wb.active
+            ws1.title = "VIP"
+            ws1.append(["NIK", "Nama Terundang", "Instansi"])
+            ws1.append(["3303071111110001", "Ibu Ratna Sari", "Kantor Desa"])
+            ws1.append(["3303071111110002", "Bpk. Agus Salim", ""])
+
+            ws2 = wb.create_sheet("Tanpa Header")
+            ws2.append(["Sdr. Fajar", "Jakarta Selatan"])
+            ws2.append(["Ibu Dewi", "-"])
+            wb.save(custom_xl)
+            wb.close()
+
+            res_custom = scan_label_excel(str(custom_xl))
+            self.assertTrue(res_custom.is_valid)
+            self.assertEqual(res_custom.total_sheets, 2)
+            self.assertEqual(res_custom.total_guests, 4)
+
+            vip_guests = res_custom.sheet_summaries[0].guests
+            self.assertEqual(vip_guests[0].nama, "Ibu Ratna Sari")
+            self.assertEqual(vip_guests[0].tempat, "Kantor Desa")
+            self.assertEqual(vip_guests[1].tempat, "")
+
+            out_pdf = Path(td) / "vip_labels.pdf"
+            ok, pages, msg = generate_labels_pdf(vip_guests, out_pdf, group_name="VIP")
+            self.assertTrue(ok, msg)
+            self.assertEqual(pages, 1)
+
+            extracted = PdfReader(str(out_pdf)).pages[0].extract_text()
+            self.assertIn("Ibu Ratna Sari", extracted)
+            self.assertIn("Kantor Desa", extracted)
+            self.assertIn("Bpk. Agus Salim", extracted)
+            self.assertIn("di", extracted)
+            self.assertIn("Tempat", extracted)
+
+    def test_50_label_start_slot_cut_guides_calibration_and_verifier(self) -> None:
+        import tempfile
+        from app.core.label_generator import generate_labels_pdf
+        from app.core.label_scanner import LabelGuest
+        from app.core.pdf_verifier import verify_label_pdf
+
+        guests_10 = [
+            LabelGuest(nomor=str(i + 1), nama=f"Tamu Undangan {i + 1}", tempat=f"Lokasi {i + 1}" if i % 2 == 0 else "")
+            for i in range(10)
+        ]
+
+        with tempfile.TemporaryDirectory() as td:
+            # 10 guests starting at slot 5 -> (4 + 10) / 12 = 2 pages
+            pdf_slot5 = Path(td) / "slot5.pdf"
+            ok, pages, msg = generate_labels_pdf(
+                guests=guests_10,
+                output_pdf_path=pdf_slot5,
+                group_name="Tes Slot 5",
+                orientation="landscape",
+                start_slot=5,
+                offset_x_mm=1.5,
+                offset_y_mm=-1.0,
+                draw_cut_guides=True,
+            )
+            self.assertTrue(ok, msg)
+            self.assertEqual(pages, 2)
+
+            reader = PdfReader(str(pdf_slot5))
+            self.assertEqual(len(reader.pages), 2)
+            p1_txt = reader.pages[0].extract_text()
+            p2_txt = reader.pages[1].extract_text()
+            self.assertIn("ARAH MASUK KERTAS", p1_txt)
+            self.assertIn("Tamu Undangan 8", p1_txt)
+            self.assertIn("Tamu Undangan 9", p2_txt)
+            self.assertIn("Tamu Undangan 10", p2_txt)
+
+            ver_ok = verify_label_pdf(
+                pdf_path=str(pdf_slot5),
+                sheet_name="Tes Slot 5",
+                guests=guests_10,
+                start_slot=5,
+                orientation="landscape",
+            )
+            self.assertTrue(ver_ok.is_valid, ver_ok.audit_summary)
+            self.assertEqual(ver_ok.accuracy_percent, 100.0)
+            self.assertEqual(ver_ok.expected_pages, 2)
+
+    def test_51_label_direct_pdf_speed_and_dual_mode_ui(self) -> None:
+        import tempfile
+        import time
+        from app.core.label_generator import generate_labels_pdf
+        from app.core.label_scanner import LabelGuest
+        from app.ui.main_window import MainWindow
+
+        guests_240 = [
+            LabelGuest(nomor=str(i + 1), nama=f"Tamu Ke-{i + 1}", tempat="Jakarta" if i % 3 else "")
+            for i in range(240)
+        ]
+
+        with tempfile.TemporaryDirectory() as td:
+            out_240 = Path(td) / "fast_240.pdf"
+            t0 = time.perf_counter()
+            ok, pages, msg = generate_labels_pdf(guests_240, out_240, group_name="SpeedTest", orientation="portrait")
+            elapsed = time.perf_counter() - t0
+
+            self.assertTrue(ok, msg)
+            self.assertEqual(pages, 20)
+            self.assertLess(elapsed, 2.0, f"Direct PDF 240 label terlalu lambat: {elapsed:.2f}s")
+
+        win = MainWindow()
+        win.withdraw()
+        try:
+            win._switch_app_mode("Label Undangan", save_cfg=False)
+            self.assertEqual(win.app_mode, "Label Undangan")
+            win._switch_app_mode("Surat Massal", save_cfg=False)
+            self.assertEqual(win.app_mode, "Surat Massal")
+        finally:
+            win.destroy()
 
 if __name__ == "__main__":
     unittest.main()

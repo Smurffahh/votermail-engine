@@ -1,5 +1,5 @@
-# VoterMail Engine — High-Volume Word & Excel DPT Mail-Merge Automation
-# Created by Danang Satria (https://github.com/Smurffahh/votermail-engine)
+# MailCraft — Dual-Mode Mass Mail & Invitation Label Automation
+# Created by Danang Satria (https://github.com/Smurffahh/mailcraft)
 
 __author__ = "Danang Satria"
 
@@ -19,6 +19,7 @@ REQUIRED_PACKAGES = {
     "docxcompose": "docxcompose>=1.4.0",
     "win32com": "pywin32>=306",
     "pypdf": "pypdf>=4.0.0",
+    "reportlab": "reportlab>=4.2.0",
     "pydantic": "pydantic>=2.0.0",
 }
 
@@ -34,7 +35,7 @@ def install_missing_packages_with_gui(missing: dict[str, str]) -> bool:
     from tkinter import ttk, messagebox
 
     root = tk.Tk()
-    root.title("VoterMail Engine — Persiapan Sistem")
+    root.title("MailCraft — Persiapan Sistem")
     root.geometry("480x200")
     root.resizable(False, False)
     root.configure(bg="#0B0F19")
@@ -46,7 +47,7 @@ def install_missing_packages_with_gui(missing: dict[str, str]) -> bool:
 
     lbl_title = tk.Label(
         root,
-        text="Menyiapkan VoterMail Engine (by Danang Satria) untuk Penggunaan Pertama Kali...",
+        text="Menyiapkan MailCraft (by Danang Satria) untuk Penggunaan Pertama Kali...",
         font=("Segoe UI", 11, "bold"),
         fg="#F8FAFC",
         bg="#0B0F19",
@@ -105,7 +106,7 @@ def install_missing_packages_with_gui(missing: dict[str, str]) -> bool:
         fallback_root.withdraw()
         messagebox.showerror(
             "Gagal Memasang Dependensi",
-            f"VoterMail Engine tidak dapat memasang paket secara otomatis:\n\n{error_msg[0]}\n\n"
+            f"MailCraft tidak dapat memasang paket secara otomatis:\n\n{error_msg[0]}\n\n"
             "Pastikan komputer terhubung ke internet, atau jalankan perintah berikut secara manual di terminal:\n"
             f"pip install {' '.join(missing.values())}",
         )
@@ -130,7 +131,7 @@ def main() -> None:
         try:
             import ctypes
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
-                "danangsatria.votermail.engine"
+                "danangsatria.mailcraft"
             )
         except Exception:
             pass

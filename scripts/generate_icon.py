@@ -1,18 +1,18 @@
-# VoterMail Engine — High-Volume Word & Excel DPT Mail-Merge Automation
-# Created by Danang Satria (https://github.com/Smurffahh/votermail-engine)
+# MailCraft — Dual-Mode Mass Mail & Invitation Label Automation
+# Created by Danang Satria (https://github.com/Smurffahh/mailcraft)
 
 from pathlib import Path
 import sys
 from PIL import Image, ImageDraw
 
-def generate_votermail_icon(output_dir: Path | None = None) -> tuple[Path, Path]:
+def generate_mailcraft_icon(output_dir: Path | None = None) -> tuple[Path, Path]:
     if output_dir is None:
         base_dir = Path(__file__).resolve().parent.parent
         output_dir = base_dir / "app" / "assets"
     
     output_dir.mkdir(parents=True, exist_ok=True)
-    ico_path = output_dir / "votermail.ico"
-    png_path = output_dir / "votermail.png"
+    ico_path = output_dir / "mailcraft.ico"
+    png_path = output_dir / "mailcraft.png"
 
     # 1. Canvas 1024x1024 Supersampling
     size = 1024
@@ -135,8 +135,11 @@ def generate_votermail_icon(output_dir: Path | None = None) -> tuple[Path, Path]
 
     return ico_path, png_path
 
+
+generate_votermail_icon = generate_mailcraft_icon
+
 if __name__ == "__main__":
-    ico, png = generate_votermail_icon()
+    ico, png = generate_mailcraft_icon()
     print(f"[✓] Ikon berhasil dibuat:")
     print(f"    - ICO: {ico} ({ico.stat().st_size:,} bytes)")
     print(f"    - PNG: {png} ({png.stat().st_size:,} bytes)")

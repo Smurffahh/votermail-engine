@@ -1,10 +1,10 @@
 @echo off
 setlocal
 set "PYTHONIOENCODING=utf-8"
-title VoterMail Engine - Build Portable EXE Package
+title MailCraft - Build Portable EXE Package
 
 echo ========================================================
-echo       VoterMail Engine - Portable EXE Builder
+echo          MailCraft - Portable EXE Builder
 echo              Created by Danang Satria
 echo ========================================================
 echo.
@@ -22,7 +22,7 @@ if %ERRORLEVEL% NEQ 0 (
     python -m pip install "pyinstaller>=6.0.0"
 )
 
-echo Memulai perakitan paket portabel VoterMail_Engine.exe...
+echo Memulai perakitan paket portabel MailCraft.exe...
 python scripts/build_exe.py
 
 if %ERRORLEVEL% NEQ 0 (

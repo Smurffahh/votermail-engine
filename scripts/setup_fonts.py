@@ -1,5 +1,5 @@
-# VoterMail Engine — High-Volume Word & Excel DPT Mail-Merge Automation
-# Created by Danang Satria (https://github.com/Smurffahh/votermail-engine)
+# MailCraft — Dual-Mode Mass Mail & Invitation Label Automation
+# Created by Danang Satria (https://github.com/Smurffahh/mailcraft)
 
 __author__ = "Danang Satria"
 
@@ -33,7 +33,7 @@ def download_file(url: str, dest_path: Path, min_bytes: int = 10240) -> bool:
     if dest_path.exists() and dest_path.stat().st_size >= min_bytes:
         return True
     print(f"  [-] Mengunduh: {dest_path.name}...")
-    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) VoterMail-FontSetup/1.9.3"}
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) MailCraft-FontSetup/2.0.0"}
     req = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(req, timeout=30) as resp:
         data = resp.read()
@@ -56,7 +56,7 @@ def setup_inter(target_dir: Path) -> None:
     
     if needed:
         print(f"  [-] Mengunduh arsip rilis resmi Inter ({len(needed)} varian dibutuhkan)...")
-        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) VoterMail-FontSetup/1.9.3"}
+        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) MailCraft-FontSetup/2.0.0"}
         req = urllib.request.Request(INTER_ZIP_URL, headers=headers)
         with urllib.request.urlopen(req, timeout=60) as resp:
             zip_bytes = resp.read()
@@ -74,7 +74,7 @@ def setup_inter(target_dir: Path) -> None:
 def setup_bundled_fonts(target_dir: Path | None = None) -> Path:
     dest = target_dir or FONTS_DIR
     dest.mkdir(parents=True, exist_ok=True)
-    print(f"=== Menyiapkan Aset Font Offline VoterMail Engine ===")
+    print(f"=== Menyiapkan Aset Font Offline MailCraft ===")
     print(f"Target Direktori: {dest}")
     setup_space_mono(dest)
     setup_inter(dest)

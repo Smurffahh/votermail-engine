@@ -1,125 +1,124 @@
 <p align="center">
-  <img src="app/assets/votermail.png" width="96" height="96" alt="VoterMail Engine Logo">
+  <img src="app/assets/mailcraft.png" width="96" height="96" alt="Logo MailCraft">
 </p>
 
-# VoterMail Engine
+# MailCraft
 
-Aplikasi desktop Windows berbasis Python untuk mengotomatisasi pembuatan ribuan Surat Pemberitahuan Pemilih dari file Excel DPT menjadi 1 file PDF siap cetak per wilayah (Kadus/RW) menggunakan tata letak asli Microsoft Word.
+Aplikasi desktop Windows berbasis Python dengan dua mode kerja dalam satu layar: pencetak **Label Nama Undangan** (Stiker No. 103 ukuran `137 × 205 mm` via ReportLab tanpa Microsoft Word) dan generator **Surat Massal** dari Word serta Excel menjadi PDF terkelompok. MailCraft merupakan pengembangan lanjutan dari **VoterMail Engine** (`v1.x`) untuk kebutuhan panitia pernikahan/hajatan, kantor desa, panitia pemilu, hingga percetakan rumahan.
 
-[![Version](https://img.shields.io/badge/version-1.13.0-10b981?style=flat-square)](https://github.com/Smurffahh/votermail-engine/releases/latest)
-[![Build & Release](https://img.shields.io/github/actions/workflow/status/Smurffahh/votermail-engine/ci_release.yml?branch=main&style=flat-square)](https://github.com/Smurffahh/votermail-engine/actions/workflows/ci_release.yml)
-![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%E2%80%A2%20MS%20Word%20COM-334155?style=flat-square)
+[![Version](https://img.shields.io/badge/version-2.0.0-10b981?style=flat-square)](https://github.com/Smurffahh/mailcraft/releases/latest)
+[![Build & Release](https://img.shields.io/github/actions/workflow/status/Smurffahh/mailcraft/ci_release.yml?branch=main&style=flat-square)](https://github.com/Smurffahh/mailcraft/actions/workflow/status/Smurffahh/mailcraft/actions/workflows/ci_release.yml)
+![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%E2%80%A2%20Direct%20PDF%20%2B%20Word%20COM-334155?style=flat-square)
 [![License: MIT](https://img.shields.io/badge/license-MIT-64748b?style=flat-square)](LICENSE)
 
 ---
 
-## Mengapa alat ini dibuat
+## Dua mode kerja utama
 
-- **Cetak per wilayah tanpa ribuan file tercecer.** Seluruh pemilih dalam satu Kadus/RW digabungkan otomatis menjadi 1 file PDF utuh siap cetak per wilayah. Mendukung format 2 surat per lembar (2-Up) maupun 1 surat per lembar (1-Up).
-- **Mesin rakit $O(N)$, batch PDF 50 lembar, & Word COM Turbo Mode.** Perakitan dokumen memakai kloning XML `lxml` langsung tanpa loop penggabungan ulang kuadratik, ekspor dipecah per batch 50 lembar lalu digabung instan lewat `pypdf`, dan instance MS Word didaur ulang setiap 400 lembar agar tetap ringan pada laptop Celeron 4 GB RAM serta tombol **Batalkan** merespons cepat di antara batch.
-- **Scanner Excel adaptif & kamus sinonim header.** Mengenali variasi nama kolom secara otomatis (`Nama Pemilih`, `Nama Warga`, `L/P`, `Gender`, `Usia`, `Domisili`). Tersedia tombol **Atur Kolom** untuk menyesuaikan pemetaan secara interaktif jika format tabel tidak standar.
-- **Dukungan template fleksibel.** Mendukung dokumen Word standar tanpa tag (injeksi otomatis), format 1 surat per lembar, serta dokumen dengan tag manual `{{...}}`. Kolom tambahan (seperti TPS atau Dusun) otomatis tersedia sebagai variabel mail-merge.
-- **Cetak ulang selektif (Nomor Urut, RT, & Nama).** Panitia dapat mencetak ulang surat panggilan khusus untuk nomor urut tertentu (misal `15, 42, 100-115`), RT tertentu, atau nama pemilih tertentu tanpa mencetak ulang seluruh satu dusun. Dilengkapi pratinjau instan hingga 25 pemilih dan penamaan file PDF yang aman tanpa menimpa file utama.
-- **Sistem update in-place cerdas & proteksi data.** Mengecek pembaruan saat startup dengan opsi download paket Patch ringan (~4,2 MB) atau paket penuh, verifikasi integritas SHA-256 otomatis, graceful shutdown dengan konfirmasi proses aktif, rollback otomatis jika gagal, notifikasi melayang di pojok kanan bawah, dan proteksi 100% data pemilih di folder `data/`.
-- **Zero PII leak & keamanan privasi mutlak.** Kolom sensitif (NIK, Nomor KK, KTP) otomatis diblokir permanen dari pemetaan, memori aplikasi, dan file keluaran. Pemrosesan berjalan 100% lokal tanpa koneksi internet.
-- **Keutuhan desain Word & verifikasi PDF otomatis.** Mempertahankan elemen grafis/vektor dokumen Word asli (pita sudut `PANITIA PEMILIHAN` dan potongan Tanda Terima) serta memeriksa ulang jumlah halaman dan kecocokan data pemilih di setiap PDF yang dihasilkan.
+Pengguna dapat berpindah secara langsung lewat pengalih mode di bagian atas jendela utama.
 
----
+### 1. Mode Label Undangan (`137 × 205 mm` / Stiker No. 103)
 
-## Cara pakai cepat (untuk panitia pemilihan)
+Dirancang khusus untuk stiker undangan fisik isi 12 kotak (`32 × 64 mm` per label) tanpa memerlukan Microsoft Word:
 
-Panduan berikut ditujukan bagi operator pemilihan di lapangan tanpa perlu menginstal Python atau dependensi:
+- **Direct PDF vektor via ReportLab.** Merender ribuan label tamu dalam waktu di bawah 1 detik dengan ukuran kertas persis `137 × 205 mm` (margin samping `1,5 mm`, margin ujung `4,5 mm`, dan jarak antar-label `2,0 mm`).
+- **Orientasi Landscape dan Portrait putar 90 derajat.** Mode **Landscape (`205 × 137 mm`, 3×4)** mencetak teks mendatar langsung, sedangkan mode **Portrait (`137 × 205 mm`, 4×3)** memutar teks tiap label 90 derajat agar tarikan rol printer Epson/Canon tetap mulus dan hasil stiker tetap terbaca mendatar saat ditempel.
+- **Format teks fleksibel dengan auto-shrink.** Format bawaan menampilkan `{Nama}` (tebal), `"di"`, dan `{Tempat}`. Nama panjang dan gelar akademik otomatis diperkecil bertahap hingga `7,0 pt` atau dibungkus maksimal 2 baris agar tidak keluar dari batas label. Sel alamat yang kosong otomatis terisi `"Tempat"` (dapat diganti), ditambah opsi opsional `Kapital Semua` dan `Tampilkan 'Kepada Yth.'`.
+- **Hemat lembar sisa dan kalibrasi rol printer.** Fitur **Mulai Kotak (`1`–`12`)** melompati kotak yang sudah terpakai pada lembar sebelumnya. Tersedia pula pengaturan **Geser X/Y (`-10` hingga `+10 mm`)** serta tombol **Cetak Uji Garis (HVS)** untuk mencetak bingkai potong pada kertas HVS biasa sebelum mencetak di kertas stiker.
+- **Pemindai Excel tamu fleksibel.** Mendukung file 1 sheet, multi-sheet (misalnya `Keluarga`, `Rekan Kerja`, `VIP`), hingga tabel sederhana 1–2 kolom tanpa header.
 
-1. **Unduh aplikasi**: Buka halaman **[Releases Terbaru](https://github.com/Smurffahh/votermail-engine/releases/latest)**, lalu unduh file `VoterMail_Engine_v1.13.0_Windows_x64_Portable.zip`.
-2. **Ekstrak folder**: Ekstrak file `.zip` tersebut ke folder mana saja di komputer Windows Anda. Pastikan Microsoft Word telah terpasang di komputer.
-3. **Jalankan aplikasi**: Klik dua kali **`VoterMail_Engine.exe`**.
-4. **Proses cetak 3 langkah di dalam aplikasi**:
-   - **Sumber dokumen**: Pilih file Word Surat Panggilan dan file Excel DPT. Aplikasi otomatis mendeteksi format tata letak Word (1-Up atau 2-Up) dan memindai kolom data Excel. Jika kolom belum sesuai, klik **Atur Kolom**.
-   - **Pilih wilayah**: Centang Kadus/RW yang ingin dicetak, lalu periksa pratinjau pemilih pada tabel sisi kanan.
-   - **Buat PDF**: Klik tombol **Mulai Buat Surat PDF**. Hasil akhir PDF per Kadus beserta laporan audit verifikasinya langsung tersimpan di folder `data/output/`.
+### 2. Mode Surat Massal (`.doc`/`.docx` + Excel)
+
+Seluruh kemampuan stabil dari **VoterMail Engine v1.13.0** tetap dipertahankan untuk mencetak surat panggilan atau surat resmi per wilayah:
+
+- **Mesin rakit $O(N)$ dan Batch PDF.** Kloning XML `lxml` langsung menggantikan penggabungan ulang lambat, ekspor dipecah per 50 lembar lalu digabung instan memakai `pypdf`, dan Word COM didaur ulang otomatis tiap 400 lembar agar lancar di laptop RAM 4 GB.
+- **Scanner kolom pintar dan pemetaan manual.** Mengenali sinonim kolom (`Nama Pemilih`, `L/P`, `Usia`, `Domisili`) serta kolom tambahan menjadi tag `{{...}}`. Format dokumen Word dapat berupa 2 surat per lembar (2-Up), 1 surat per lembar (1-Up), atau tag manual.
+- **Cetak ulang selektif.** Menyaring data berdasarkan nomor urut (`15, 42, 100-115`), nomor RT, atau pencarian nama tanpa menimpa file PDF utama.
 
 ---
 
-## Spesifikasi format dokumen
+## Keamanan, privasi, dan auto-updater
 
-Aplikasi membaca data pemilih dari Excel DPT dan memetakan setiap baris ke tag template Word secara otomatis:
-
-| Variabel Surat | Sinonim Kolom Excel yang Dikenali | Transformasi Otomatis |
-| :--- | :--- | :--- |
-| `Nomor` / `nomor_1` | `No`, `Nomor`, `No Urut`, `ID` | Urut otomatis jika kolom tidak tersedia di Excel. |
-| `Nama` / `nama_1` | `Nama Pemilih`, `Nama Lengkap`, `Nama Warga`, `Nama` | Validasi nama kosong & perapian spasi berlebih. |
-| `JK` / `jk_1` | `Jenis Kelamin`, `L/P`, `Gender`, `Kelamin` | `L` menjadi `Laki-laki`, `P` menjadi `Perempuan`. |
-| `Umur` / `umur_1` | `Usia (Tahun)`, `Umur`, `Usia`, `Age` | Angka `21` otomatis diformat menjadi `21 Tahun`. |
-| `Alamat` / `alamat_1` | `Alamat`, `Tempat Tinggal`, `Domisili`, `Jalan` | Opsi lengkap dengan `RT/RW` atau hanya alamat pokok. |
-| Variabel Kustom | `TPS`, `Tempat Lahir`, `Keterangan`, dll. | Tersedia sebagai tag `{{tps}}`, `{{tempat_lahir}}`, dll. |
-
-Kolom NIK dan Nomor KK diblokir secara permanen oleh sistem keamanan aplikasi demi melindungi data kependudukan warga.
+- **Pemrosesan 100% lokal offline.** Tidak ada data tamu maupun data warga yang dikirim ke server luar.
+- **Zero PII Leak.** Kolom sensitif (`NIK`, `No. KK`, `KTP`) diblokir otomatis dari pemetaan, memori tabel pratinjau, maupun file PDF keluaran.
+- **Verifikasi keakuratan PDF otomatis.** Memeriksa kecocokan jumlah halaman/lembar stiker dan teks nama pada PDF hasil cetak serta menyimpan laporan ke `data/output/Laporan_Cek_PDF.xlsx`.
+- **Auto-updater in-place dengan SHA-256.** Mengunduh paket Patch ringan atau paket penuh dari repositori `Smurffahh/mailcraft`, memverifikasi checksum SHA-256 dan proteksi Zip-Slip, memakai `Copy-Item -LiteralPath -Force` yang aman untuk pemakaian di flashdisk lintas drive, serta menjaga seluruh berkas di folder `data/` tetap utuh.
 
 ---
 
-## Panduan developer dan arsitektur proyek
+## Panduan cepat pengguna (Portable `.EXE`)
+
+Panduan ini ditujukan bagi operator di lapangan tanpa perlu menginstal Python:
+
+1. **Unduh paket rilis.** Buka halaman [Releases Terbaru](https://github.com/Smurffahh/mailcraft/releases/latest) dan unduh `MailCraft_v2.0.0_Windows_x64_Portable.zip`.
+2. **Ekstrak arsip.** Ekstrak seluruh isi ZIP ke folder di komputer atau flashdisk Anda.
+3. **Jalankan aplikasi.** Klik dua kali **`MailCraft.exe`**.
+4. **Pilih mode di header atas.**
+   - Pilih **Label Undangan** untuk langsung mencetak stiker 103 dari Excel daftar tamu (tersedia tombol **Buat Contoh Excel** jika ingin mencoba langsung tanpa menyiapkan file).
+   - Pilih **Surat Massal** untuk menggabungkan template Word dan Excel DPT (membutuhkan Microsoft Word terinstal pada Windows).
+
+---
+
+## Panduan developer dan struktur proyek
 
 <details>
-<summary><strong>Panduan menjalankan dari kode sumber (Python)</strong></summary>
+<summary><strong>Menjalankan dari kode sumber (Python) dan pengujian</strong></summary>
 
-### Prasyarat lingkungan
-- Sistem operasi Windows 10 atau 11 (64-bit).
-- Python versi 3.10 hingga 3.13.
-- Microsoft Word (2010 hingga Office 365) terinstal secara lokal untuk engine Word COM.
+### Prasyarat
+- Windows 10 atau Windows 11 (64-bit).
+- Python 3.10 hingga 3.13.
+- Microsoft Word lokal hanya diperlukan untuk mode **Surat Massal**; mode **Label Undangan** berjalan mandiri via `reportlab`.
 
-### Menjalankan aplikasi
-- **Cara termudah**: Klik dua kali `Jalankan_VoterMail.bat`. Fitur first-run bootstrapper di `main.py` akan otomatis mendeteksi dan memasang dependensi dari `requirements.txt` jika belum terinstal.
-- **Cara via terminal**:
-  ```bash
-  git clone https://github.com/Smurffahh/votermail-engine.git
-  cd votermail-engine
-  python scripts/generate_sample_data.py
-  python main.py
-  ```
+### Menjalankan aplikasi dari source
+```bash
+git clone https://github.com/Smurffahh/mailcraft.git
+cd mailcraft
+python scripts/generate_sample_data.py
+python main.py
+```
+Pengguna Windows juga dapat mengklik dua kali `Jalankan_MailCraft.bat`.
 
-### Menjalankan pengujian otomatis (48 tests)
+### Menjalankan pengujian otomatis
 ```bash
 python -m pytest tests/test_mailmerge.py -v
 ```
 
-### Merakit paket .EXE portabel secara lokal
+### Merakit paket `.EXE` portabel secara lokal
 ```bash
-# Opsi A: Klik dua kali file batch
+# Lewat skrip batch Windows
 Build_EXE_Lokal.bat
 
-# Opsi B: Jalankan skrip builder via terminal
+# Atau langsung via terminal
 python scripts/build_exe.py
 ```
-Paket hasil build akan tersimpan di direktori `dist/VoterMail_Engine/` beserta arsip `.zip`.
+Hasil build beserta `MailCraft_v2.0.0_Windows_x64_Portable.zip`, paket patch, dan `update_manifest.json` tersimpan di folder `dist/`.
 
 </details>
 
 <details>
-<summary><strong>Struktur direktori dan arsitektur modul</strong></summary>
+<summary><strong>Struktur direktori proyek</strong></summary>
 
-### Struktur direktori proyek
 ```text
-votermail-engine/
+mailcraft/
 ├── app/
-│   ├── config/          # Pengaturan path, tema dual-tuple, & registri versi
-│   ├── core/            # Engine Word COM, Excel scanner adaptif, PDF verifier, & sanitasi keamanan
-│   └── ui/              # Window CustomTkinter, komponen modular, modal pemetaan kolom, & tabel pratinjau
+│   ├── assets/          # Ikon aplikasi, metadata build, dan font statis Inter + Space Mono
+│   ├── config/          # Pengaturan path, preset stiker 103, tema dual-tuple, & registri versi
+│   ├── core/            # Label scanner/generator (ReportLab), Word COM merger, verifier, & updater
+│   └── ui/              # MainWindow Dual-Mode, komponen pratinjau lembar, & modal dialog
 ├── data/
-│   ├── output/          # Direktori hasil berkas PDF per Kadus
-│   ├── templates/       # Berkas sampel dummy Word & Excel
-│   └── temp/            # Direktori kerja sementara pemrosesan dokumen
-├── design-system/       # Dokumentasi token warna dan arsitektur layout UI
-├── scripts/             # Builder .exe, generator data dummy, & bump version
-└── tests/               # Test suite otomatis (48 unit tests, CI safe)
+│   ├── output/          # Hasil PDF surat massal, PDF label undangan, dan laporan cek PDF
+│   ├── templates/       # File contoh dummy DPT, surat Word, dan daftar tamu undangan
+│   └── temp/            # Folder kerja sementara saat perakitan dokumen
+├── design-system/       # Dokumentasi token warna dan tata letak UI
+├── scripts/             # Skrip build .exe, generator data dummy, ikon, & bump version
+└── tests/               # Test suite otomatis berbasis pytest
 ```
 
-### Menaikkan versi rilis & auto-release CI/CD
-Setiap kali versi dinaikkan menggunakan utilitas CLI berikut dan didorong ke branch `main`, GitHub Actions (`.github/workflows/ci_release.yml`) akan menjalankan seluruh pengujian unit, merakit biner `.exe`, dan menerbitkan rilis GitHub baru secara otomatis:
-
+### Menaikkan versi rilis (CI/CD)
 ```bash
-python scripts/bump_version.py --bump patch --title "Judul Rilis Baru" --desc "Rincian fitur yang ditambahkan..."
+python scripts/bump_version.py --bump patch --title "Judul Rilis" --desc "Rincian perubahan"
 git add .
-git commit -m "feat(release): bump version to v1.11.1"
+git commit -m "feat(release): bump version to v2.0.1"
 git push origin main
 ```
 
@@ -129,6 +128,6 @@ git push origin main
 
 ## Kredit dan lisensi
 
-- **Dikembangkan oleh**: **Danang Satria** ([@Smurffahh](https://github.com/Smurffahh))
-- **Repositori**: [github.com/Smurffahh/votermail-engine](https://github.com/Smurffahh/votermail-engine)
-- **Lisensi**: Dirilis di bawah lisensi [MIT](LICENSE).
+- **Dikembangkan oleh:** **Danang Satria** ([@Smurffahh](https://github.com/Smurffahh))
+- **Repositori:** [github.com/Smurffahh/mailcraft](https://github.com/Smurffahh/mailcraft)
+- **Lisensi:** [MIT License](LICENSE)

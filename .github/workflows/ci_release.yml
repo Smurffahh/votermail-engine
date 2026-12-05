@@ -1,5 +1,5 @@
-# VoterMail Engine — High-Volume Word & Excel DPT Mail-Merge Automation
-# Created by Danang Satria (https://github.com/Smurffahh/votermail-engine)
+# MailCraft — Dual-Mode Mass Mail & Invitation Label Automation
+# Created by Danang Satria (https://github.com/Smurffahh/mailcraft)
 
 name: CI/CD Test, Build, & Auto-Release
 
@@ -89,9 +89,9 @@ jobs:
               )
               sys.exit(1)
 
-          zip_name = f"VoterMail_Engine_v{__version__}_Windows_x64_Portable.zip"
+          zip_name = f"MailCraft_v{__version__}_Windows_x64_Portable.zip"
           zip_path = f"dist/{zip_name}"
-          patch_name = f"VoterMail_Engine_v{__version__}_Patch.zip"
+          patch_name = f"MailCraft_v{__version__}_Patch.zip"
           patch_path = f"dist/{patch_name}"
           manifest_name = "update_manifest.json"
           manifest_path = "dist/update_manifest.json"
@@ -112,7 +112,7 @@ jobs:
           highlights = latest_entry.get("highlights", [])
 
           notes = [
-              f"## VoterMail Engine v{ver} — Portable Windows Edition (.EXE)",
+              f"## MailCraft v{ver} — Portable Windows Edition (.EXE)",
               f"**Dikembangkan oleh:** {__author__} ([Repositori Resmi]({__repository__}))\n",
               f"### Apa yang Baru di Versi v{ver}:",
           ]
@@ -127,8 +127,7 @@ jobs:
               "\n### Cara Penggunaan Baru / Update Manual:",
               "1. Unduh file **`.zip`** pada bagian **Assets** di bawah (atau gunakan fitur **Update Otomatis** langsung dari dalam aplikasi).",
               "2. Ekstrak folder ke komputer Anda.",
-              "3. Letakkan file Word Surat Panggilan dan Excel DPT di dalam folder `data/templates/`.",
-              "4. Klik 2x **`VoterMail_Engine.exe`** untuk menjalankan aplikasi."
+              "3. Klik 2x **`MailCraft.exe`** untuk menjalankan aplikasi (mode Label Undangan langsung berjalan tanpa MS Word; mode Surat Massal memakai MS Word lokal)."
           ])
 
           Path("RELEASE_NOTES.md").write_text("\n".join(notes), encoding="utf-8")
@@ -141,7 +140,7 @@ jobs:
       - name: Upload Build Artifacts to Workflow Summary
         uses: actions/upload-artifact@v4
         with:
-          name: VoterMail_Engine_Release_Assets
+          name: MailCraft_Release_Assets
           path: |
             ${{ steps.meta.outputs.zip_path }}
             ${{ steps.meta.outputs.patch_path }}
@@ -152,7 +151,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: "VoterMail Engine ${{ steps.meta.outputs.tag }} (Windows x64 Portable .EXE)"
+          name: "MailCraft ${{ steps.meta.outputs.tag }} (Windows x64 Portable .EXE)"
           body_path: RELEASE_NOTES.md
           files: |
             ${{ steps.meta.outputs.zip_path }}
